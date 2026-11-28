@@ -90,9 +90,9 @@ class CoreTest(Base):
         self.st("task", "add", "login", "A")
         self.st("task", "add", "login", "B")
         self.st("task", "done", "login", "1", "--skip-tests", "--skip-conform")
-        self.st("verify", "login", "fail", "--issue", "null-state")
+        self.st("verify", "login", "fail", "--issue", "nuot-loi")
         self.assertEqual(self.row(self.gen(), "| login |"),
-                         "| login | spec | 1/2 | lần 1 fail (null-state) | — |")
+                         "| login | spec | 1/2 | lần 1 fail (nuot-loi) |")
 
     def test_task_row_done_blocked_and_routes(self):
         self.st("task", "add", "login", "Form | đăng nhập", "--routes", "/login")
@@ -255,8 +255,10 @@ class EvidenceTest(Base):
     def test_verify_line(self):
         write(self.root, "docs/napoleon/features/login/verify.md",
               "## Máy\n- [x] a\n- [x] b\n## Verifier\n- [ ] c\n## Người\n- [ ] UI\n- [ ] UI2\n")
-        self.st("verify", "login", "fail", "--issue", "null-state"); self.st("verify", "login", "pass")
-        self.assertIn("login — verify lần 1 fail (null-state), lần 2 pass · máy+verifier 2/3 · người chờ 2", self.gen())
+        self.st("verify", "login", "fail", "--issue", "nuot-loi"); self.st("verify", "login", "pass")
+        out = self.gen()
+        self.assertIn("login — verify lần 1 fail (nuot-loi), lần 2 pass · máy+verifier 2/3", out)
+        self.assertNotIn("người chờ", out.lower())                   # mục Người tuỳ chọn, không đếm như nợ
 
 
 class RouteTest(Base):

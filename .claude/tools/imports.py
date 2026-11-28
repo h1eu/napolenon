@@ -26,6 +26,17 @@ _PATTERNS = {
 }
 
 
+DART_PART = re.compile(r"""^\s*part\s+['"]([^'"]+)['"]""", re.M)     # không khớp `part of '...'`
+
+
+def read_parts(path):
+    """File mà thư viện Dart kéo vào bằng `part '...'`. Tách khỏi import: rule import của conform không xét part."""
+    path = Path(path)
+    if path.suffix != ".dart":
+        return []
+    return DART_PART.findall(path.read_text(encoding="utf-8", errors="replace"))
+
+
 def find_imports(text, lang):
     """[(số_dòng, import)] theo thứ tự xuất hiện. lang lạ → []."""
     found = []

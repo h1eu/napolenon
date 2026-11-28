@@ -114,14 +114,14 @@ Verify ba lớp, lớp nào máy làm được thì máy làm:
 1. **Máy** — format, analyze, **toàn bộ** test, build từ `toolchain.json`; `conform.py` 0 vi phạm; `audit.py` không thêm cycle, không vượt ranh giới. (Trong lúc build thì chỉ chạy test theo diff — xem `affected.py`.) Spec có mục "Ngân sách hiệu năng" liệt kê ca đo → chạy thêm `perf.py <ca>` nếu có máy Android thật với bản release: vượt ngân sách thì verify fail, không đo được thì việc đó chuyển xuống mục Người và không chặn `done`.
 2. **Agent `verifier`** — context riêng, chỉ đọc, nhận spec + diff, không nhận lời giải thích. Trả bảng từng yêu cầu đạt/chưa kèm `file:dòng`. Không bằng chứng = chưa đạt.
    **Agent `bug-hunter`** chạy song song — không chấm spec mà săn kịch bản hỏng: cờ "đang bận" nuốt lần gọi thứ hai, hai lớp gặp nhau, mất mạng rồi có lại, xung đột rồi thử lại, stub trên đường chạy thật. Lỗi nặng → test tái hiện rồi mới sửa. Spec có sẵn mục "Kịch bản lần hai" để những chuyện này thành yêu cầu ngay từ đầu.
-3. **Bạn** — những gì máy và verifier không kiểm được (UI trên máy thật, cảm nhận). Mục này **không chặn** `done`: feature vẫn chốt được, mục Người nằm chờ bạn tick sau (`state.py human <tên> tick <n>`), `/report` đếm riêng.
+3. **Bạn** — những gì máy và verifier không kiểm được (UI trên máy thật, cảm nhận). Mục này **tuỳ chọn**: không chặn `done`, không tool nào đếm hay nhắc; muốn thì tick bằng `state.py human <tên> tick <n>`.
 
 Hai chỗ chặn bằng code, không chặn bằng chữ:
 
 - `state.py task done` tự chạy `conform.py` trên file của task và test theo diff; trượt thì task không được đánh done.
 - `state.py feature step <tên> done` đọc `verify.md`: còn ô trống ngoài mục "Người" thì không cho sang `done`.
 
-Verify trượt → `state.py verify <tên> fail --issue <nhãn>`; nhãn lặp ở ≥ 2 feature thì tool nhắc `/retro` để biến nó thành rule. Việc ADR hẹn làm sau → `state.py followup add`, hiện ở `/where` và `/report`.
+Verify trượt → `state.py verify <tên> fail --issue <nhãn>`; nhãn lấy từ danh sách cố định (thêm nhãn riêng ở `toolchain.json` → `issue_tags`), nhãn lặp ở ≥ 2 feature thì tool nhắc `/retro` để biến nó thành rule. Việc ADR hẹn làm sau và lỗi vừa/nhẹ của bug-hunter → `state.py followup add`, hiện ở `/where` và `/report`; lỗi nặng không hẹn lại, mỗi feature tối đa 5 followup mở.
 
 Trạng thái chỉ sửa qua `state.py` (hook chặn sửa tay). Mở phiên mới chỉ cần `/where`.
 
@@ -131,7 +131,7 @@ Nằm trong [`.claude/CLAUDE.md`](.claude/CLAUDE.md), dưới 100 dòng, luôn n
 
 | Quy tắc | Cơ chế ép |
 |---|---|
-| Codegraph trước grep | skill `using-codegraph`; `/map-codebase` và bước plan gọi codegraph; hook `guard.py` chặn grep đệ quy tên symbol có trong index, `guard.py --post` nhắc các lần còn lọt |
+| Codegraph trước grep | skill `using-codegraph`; `/map-codebase` và bước plan gọi codegraph; hook `guard.py` chặn grep đệ quy tên symbol có trong index và trả luôn kết quả trong lời chặn, `guard.py --post` nhắc các lần còn lọt |
 | Sửa file nguồn chỉ bằng Write/Edit | hook `guard.py` chặn `cat >`, `sed -i`, `tee`, python ghi file; mở lối bằng `NAPOLEON_ALLOW_BASH_WRITES=1` |
 | Mỗi quy ước phải có chỗ chặn hoặc nhãn `[tay]` | `conform.py --coverage`; `/setup-agents` không kết thúc khi còn lỗi |
 | Tra doc trước khi dùng API lạ | context7 trong `.mcp.json`; verifier có mục "API chưa tra doc" |
@@ -209,14 +209,17 @@ python3 .claude/tools/state.py task done <feature> <id> [--skip-tests] [--skip-c
 python3 .claude/tools/state.py task block <feature> <id> "<lý do>"
 python3 .claude/tools/state.py verify <feature> pass|fail [--issue <nhãn>] [--note "..."]
 python3 .claude/tools/state.py human <feature> list|tick <n>|tick-all
-python3 .claude/tools/state.py followup add <feature> "<việc>" [--source ADR-012] | list [--all] | done <id>
+python3 .claude/tools/state.py followup add <feature> "<việc>" [--source ADR-012] [--severity vua|nhe] | list [--all] | done <id>
 python3 .claude/tools/state.py session note <feature> "<ghi chú>"
 ```
 
 Ghi `docs/napoleon/state.json` atomic; `session note` append `journal.md`. Tên feature `[a-z0-9-]`. State cũ (version 1) đọc được, tự nâng lên version 2 khi ghi.
 
 `task done` là cổng: chạy `conform.py --files <file của task>` rồi test theo diff (`affected.py`), trượt thì task giữ nguyên trạng thái và in lý do. Xong thì lưu sha HEAD làm mốc diff cho task sau. `--skip-*` ghi thẳng lý do vào `state.json` và hiện trong `/report`.
-`feature step <tên> done` chặn khi `verify.md` còn ô trống ngoài mục "Người"; ô trong mục Người chỉ được đếm và nhắc.
+Conform không chạy được hoặc quá giờ cũng tính là trượt.
+`feature step <tên> done` chặn khi `verify.md` còn ô trống ngoài mục "Người"; ô trong mục Người không chặn và không được đếm.
+`verify --issue` chỉ nhận nhãn có sẵn cộng `issue_tags` trong `toolchain.json`; nhãn lạ thì in danh sách và thoát 1.
+`followup add` chặn khi feature đã có `followup_max` (mặc định 5) followup mở, từ chối `--severity nang`, và đòi `--severity` khi `--source bug-hunter`. `followup list` xếp mức vừa trước.
 
 ### `conform.py`
 
@@ -255,7 +258,7 @@ Nguồn cạnh file → file:
 - `codegraph` (mặc định khi có `.codegraph/codegraph.db`, đã kiểm trên codegraph 1.4): mọi cạnh `calls/references/instantiates/implements/extends` giữa hai node ở hai file khác nhau. Cạnh `imports` của codegraph trỏ vào node import cùng file nên không dùng; node `kind=import` dùng để đếm dep ngoài. Schema đọc lúc chạy, bảng node chọn theo tỉ lệ cạnh resolve được; không nhận dạng được → rơi về `scan`.
 - `scan`: regex import. Dart theo đường dẫn và `package:`; Kotlin theo khai báo `package` + symbol; TS tương đối; Python theo module. Swift không có import giữa file cùng module.
 
-Output luôn ghi `source:` và các `ghi chú:` (ngôn ngữ chưa resolve, Kotlin/Swift không tính mồ côi từ scan, dương tính giả mồ côi từ codegraph do DI/expect-actual). Không trộn hai nguồn.
+Output luôn ghi `source:` và các `ghi chú:` (ngôn ngữ chưa resolve, Kotlin/Swift không tính mồ côi từ scan, dương tính giả mồ côi từ codegraph do DI/expect-actual). Không trộn hai nguồn. File Dart `part of` được tính là có người dùng qua `part '...'` của thư viện chủ; dep ngoài từ codegraph bỏ import của test và `.claude/`.
 
 ### `stack.py`
 
@@ -287,7 +290,7 @@ File đổi (git diff + file chưa track) → ai import chúng bắc cầu → f
 ### `report.py`
 
 Sinh `reports/roadmap.html` một file, không CDN. Nguồn: `state.json`, `git log`, codegraph, `verify.md`, `audit.py`. Mỗi bảng có dòng "nguồn: …"; thiếu nguồn → "không có dữ liệu". Muốn thêm số → sửa `report.py`, không sửa HTML.
-Mục Verify đếm riêng "máy + verifier" và "người chờ bạn", kèm số lần verify mỗi feature; mục "Việc hẹn lại" liệt kê followup đang mở.
+Mục Verify đếm "máy + verifier" (ô mục Người không tính), kèm số lần verify mỗi feature; mục "Việc hẹn lại" liệt kê followup đang mở kèm mức.
 
 ### `implementation.py`
 
@@ -299,7 +302,7 @@ Trong `.claude/settings.json`. Chỉ `guard.py` chặn; các hook còn lại lu�
 
 | Event | Script | Làm gì |
 |---|---|---|
-| `PreToolUse` (Bash\|Grep\|Write\|Edit…) | `guard.py` | **chặn**: ghi file nguồn bằng Bash (`cat >`, `sed -i`, `tee`, python ghi file), Write/Edit thẳng vào `state.json`, và grep đệ quy đúng một tên symbol có trong index codegraph (lời chặn kèm `codegraph query` và tool MCP cần nạp). Mở lối: `NAPOLEON_ALLOW_BASH_WRITES=1`, `NAPOLEON_ALLOW_GREP=1` đặt trước lệnh grep |
+| `PreToolUse` (Bash\|Grep\|Write\|Edit…) | `guard.py` | **chặn**: ghi file nguồn bằng Bash (`cat >`, `sed -i`, `tee`, python ghi file), Write/Edit thẳng vào `state.json`, và grep đệ quy đúng một tên symbol có trong index codegraph (lời chặn mang luôn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng xuất hiện; không có lối thoát). Mở lối cho ghi file: `NAPOLEON_ALLOW_BASH_WRITES=1`. Mỗi quyết định ghi một dòng vào `reports/guard.jsonl`; `guard.py --stats [--json]` đếm lại, `/report` có mục "Hook chặn" |
 | `PostToolUse` (Bash\|Grep) | `guard.py --post` | các lần grep tên symbol còn lọt cổng → nhắc dùng codegraph. Không chặn |
 | `PostToolUse` (Edit\|Write) | `check.sh` | format rồi analyze file vừa sửa theo `toolchain.json`; output trả về Claude qua `additionalContext`. Không có `toolchain.json` → im lặng |
 | `Stop` | `codegraph-sync.sh` | có file đổi và có codegraph → `codegraph sync` |

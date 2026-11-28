@@ -9,13 +9,17 @@
   state.py [--root DIR] task block <feature> <id> "<lý do>"
   state.py [--root DIR] verify <feature> pass|fail [--issue tag ...] [--note "..."]
   state.py [--root DIR] human <feature> list | tick <n> | tick-all
-  state.py [--root DIR] followup add <feature> "<việc>" [--source ADR-012] | list [--all] | done <id>
+  state.py [--root DIR] followup add <feature> "<việc>" [--source ADR-012] [--severity vua|nhe] | list [--all] | done <id>
   state.py [--root DIR] session note <feature> "<ghi chú>"
   state.py [--root DIR] sources mark | show        # mốc đồng bộ docs/sources/ (dùng bởi sources.py)
 
 Cổng bằng code (không qua được bằng lời):
   task done   → conform.py trên file của task + test theo diff (affected.py). Trượt → không đánh done.
-  feature step <tên> done → verify.md phải hết ô trống ngoài mục "## Người"; ô ở mục Người → human pending.
+  task done   → conform không chạy được hoặc quá giờ cũng là trượt.
+  feature step <tên> done → verify.md phải hết ô trống ngoài mục "## Người"; mục Người tuỳ chọn, không chặn, không đếm.
+  verify --issue → chỉ nhận nhãn trong ISSUE_TAGS + toolchain.json "issue_tags".
+  followup add → tối đa FOLLOWUP_MAX (toolchain.json "followup_max") followup mở mỗi feature; lỗi nặng không hẹn lại;
+                 nguồn bug-hunter phải có --severity.
 """
 import argparse
 import hashlib
@@ -40,6 +44,13 @@ HUMAN_HEADING = re.compile(r"^##\s+Người\s*$", re.M)
 BOX_RE = re.compile(r"^\s*- \[( |x|X)\]\s*(.*)$")
 VERSION = 2
 REPEAT_AT = 2                                  # một loại lỗi lặp tới mức này → bắt chặn bằng máy
+TOOLCHAIN_REL = Path(".claude/instructions/toolchain.json")
+# Nhãn tự do thì mỗi vòng verify đặt một tên mới, /retro không gom được lỗi lặp.
+# Dự án thêm nhãn riêng ở toolchain.json → "issue_tags".
+ISSUE_TAGS = ("hardcode", "ham-dai", "nhieu-tham-so", "thieu-test", "lech-spec", "lech-design", "chua-tra-doc",
+              "trung-code", "hoi-quy", "co-khong-danh-tinh", "nuot-loi", "ban-sao-state", "giat")
+SEVERITY = {"vua": "vừa", "nhe": "nhẹ"}        # "nang" không hẹn lại được: phải sửa trong vòng verify
+FOLLOWUP_MAX = 5                               # followup mở tối đa mỗi feature; toolchain.json → "followup_max"
 
 
 def now():
@@ -67,6 +78,8 @@ def migrate(state):
     state.setdefault("version", VERSION)
     state.setdefault("features", {})
     state.setdefault("followups", [])
+    for x in state["followups"]:
+        x.setdefault("severity", "")
     for f in state["features"].values():
         f.setdefault("verify", [])
         f.setdefault("human", [])
@@ -109,6 +122,15 @@ def append_journal(root, feature, note):
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     with p.open("a", encoding="utf-8") as f:
         f.write(f"## {stamp} — {feature}\n{note}\n\n")
+
+
+def toolchain(root):
+    """toolchain.json dạng dict; thiếu hoặc hỏng → {} (các cổng dùng giá trị mặc định)."""
+    try:
+        data = json.loads((Path(root) / TOOLCHAIN_REL).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def empty_state():
@@ -190,7 +212,8 @@ def gate_conform(root, files):
     if rc == 2:
         return True, f"bỏ qua (rules.json: {last})"
     if rc == -1:
-        return True, f"bỏ qua ({last})"
+        # timeout mà tính là đạt thì task done lách được mọi rule
+        return False, f"{last} — chạy lại, hoặc --skip-conform khi người dùng đồng ý"
     return rc == 0, last or f"exit {rc}"
 
 
@@ -313,15 +336,12 @@ def cmd_show(root, a):
         print("\n".join(brief_lines(state)))
         return
     for name, f in state["features"].items():
-        human = sum(1 for h in f["human"] if not h["done"])
-        extra = f", {human} mục Người chờ" if human else ""
-        print(f"{name} [{f['step']}] cập nhật {f['updated']}{extra}")
+        print(f"{name} [{f['step']}] cập nhật {f['updated']}")
         for t in f["tasks"]:
             note = f" ({t['blocker']})" if t["status"] == "blocked" else ""
             print(f"  #{t['id']} {t['status']:<11} {t['title']}{note}")
-    for x in state.get("followups", []):
-        if x["status"] == "open":
-            print(f"followup #{x['id']} [{x['feature']}] {x['text']}" + (f" ({x['source']})" if x["source"] else ""))
+    for x in open_followups(state):
+        print("followup " + followup_line(x))
     ls = state["last_session"]
     if ls["feature"]:
         print(f"phiên trước ({ls['at']}): {ls['feature']} — {ls['note']}")
@@ -368,9 +388,7 @@ def cmd_feature(root, a):
             if machine:
                 die(f"verify.md còn {len(machine)} ô chưa tick ngoài mục Người, ví dụ: {machine[0][:70]}\n"
                     f"→ về bước build sửa, hoặc chạy lại lệnh rồi tick")
-            left = [h for h in sync_human(root, state, a.name) if not h["done"]]
-            if left:
-                print(f"{len(left)} mục Người để pending (bạn tự kiểm sau): state.py human {a.name} list")
+            sync_human(root, state, a.name)        # mục Người tuỳ chọn: giữ để `human list`, không nhắc như nợ
             repeats = repeated_issues(state)
             if repeats:
                 print("lỗi lặp cần chặn bằng máy (chạy /retro): " + ", ".join(f"{k}×{v}" for k, v in repeats))
@@ -454,6 +472,14 @@ def cmd_task(root, a):
 def cmd_verify(root, a):
     state = load_state(root)
     f = get_feature(state, a.feature)
+    extra = [t for t in toolchain(root).get("issue_tags") or [] if isinstance(t, str)]
+    known = [*ISSUE_TAGS, *extra]
+    unknown = sorted(set(a.issue or []) - set(known))
+    if unknown:
+        die(f"nhãn --issue lạ: {', '.join(unknown)}\n"
+            f"nhãn dùng được: {', '.join(known)}\n"
+            f"→ chọn nhãn gần nhất và ghi chi tiết vào --note; loại lỗi mới thật sự → thêm vào "
+            f"{TOOLCHAIN_REL} khoá \"issue_tags\"")
     f["verify"].append({"at": now(), "result": a.result, "issues": sorted(set(a.issue or [])), "note": a.note or ""})
     f["updated"] = now()
     rounds = len(f["verify"])
@@ -487,18 +513,47 @@ def cmd_human(root, a):
     save_state(root, state)
 
 
+def open_followups(state):
+    """Followup đang mở, mức vừa trước, nhẹ sau, chưa phân mức cuối; cùng mức theo id."""
+    rank = {k: i for i, k in enumerate(SEVERITY)}
+    return sorted((x for x in state.get("followups", []) if x["status"] == "open"),
+                  key=lambda x: (rank.get(x.get("severity"), len(rank)), x["id"]))
+
+
+def followup_line(x):
+    level = f" ({SEVERITY[x['severity']]})" if x.get("severity") in SEVERITY else ""
+    return f"#{x['id']}{level} [{x['feature']}] {x['text']}" + (f" ({x['source']})" if x["source"] else "")
+
+
+def followup_max(root):
+    n = toolchain(root).get("followup_max")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else FOLLOWUP_MAX
+
+
 def cmd_followup(root, a):
     state = load_state(root)
     if a.action == "add":
         get_feature(state, a.feature)
+        if a.severity == "nang":
+            die("lỗi nặng không hẹn lại: state.py verify <feature> fail rồi về build, viết test tái hiện và sửa")
+        if a.source == "bug-hunter" and not a.severity:
+            die("followup từ bug-hunter phải kèm mức: --severity vua|nhe (theo cột Mức của agent)")
+        cap = followup_max(root)
+        mine = [x for x in open_followups(state) if x["feature"] == a.feature]
+        if len(mine) >= cap:
+            die(f"feature '{a.feature}' đã có {len(mine)} followup mở (tối đa {cap}) — sửa bớt ngay trong feature này, "
+                f"đóng việc đã xong bằng `state.py followup done <id>`, hoặc ghi lỗi nhẹ vào verify.md thay vì hẹn lại:\n"
+                + "\n".join("  " + followup_line(x) for x in mine))
         fid = max([x["id"] for x in state["followups"]], default=0) + 1
         state["followups"].append({"id": fid, "feature": a.feature, "text": a.text, "source": a.source or "",
-                                   "status": "open", "at": now()})
+                                   "severity": a.severity or "", "status": "open", "at": now()})
         print(fid)
     elif a.action == "list":
-        for x in state["followups"]:
-            if a.all or x["status"] == "open":
-                print(f"#{x['id']} [{x['status']}] {x['feature']}: {x['text']}" + (f" ({x['source']})" if x["source"] else ""))
+        done = [x for x in state["followups"] if x["status"] != "open"] if a.all else []
+        for x in open_followups(state):
+            print(followup_line(x))
+        for x in done:
+            print(f"{followup_line(x)} [{x['status']}]")
         if not state["followups"]:
             print("không có followup")
     elif a.action == "done":
@@ -566,6 +621,7 @@ def main(argv=None):
 
     fu = sub.add_parser("followup").add_subparsers(dest="action", required=True)
     x = fu.add_parser("add"); x.add_argument("feature"); x.add_argument("text"); x.add_argument("--source")
+    x.add_argument("--severity", choices=["nang", *SEVERITY], help="mức lỗi; bắt buộc khi --source bug-hunter")
     x = fu.add_parser("list"); x.add_argument("--all", action="store_true")
     x = fu.add_parser("done"); x.add_argument("id", type=int)
 

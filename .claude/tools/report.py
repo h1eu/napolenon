@@ -20,6 +20,7 @@ from pathlib import Path
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import audit  # noqa: E402
+import guard  # noqa: E402
 from cgdb import DB_REL, open_db  # noqa: E402
 
 STATE_REL = Path("docs/napoleon/state.json")
@@ -87,7 +88,7 @@ BOX = re.compile(r"^\s*- \[( |x|X)\]")
 
 
 def verify_counts(root):
-    """feature → (máy đạt, máy tổng, người chờ). Mục Người tách riêng: người tự kiểm sau, không kéo tỉ lệ xuống."""
+    """feature → (máy đạt, máy tổng, ô Người trống). Mục Người tuỳ chọn: không kéo tỉ lệ xuống, báo cáo không hiện."""
     out = {}
     base = root / FEATURES_REL
     if not base.exists():
@@ -178,13 +179,10 @@ def render_verify(vc, state):
     if not vc:
         return f'<p class="muted">{NO_DATA}</p>'
     rounds = {k: len(f.get("verify", [])) for k, f in (state or {}).get("features", {}).items()}
-    body = stat("verify-human", "mục Người chờ bạn", sum(h for _, _, h in vc.values()))
     rows = "".join(
-        f"<tr><td>{esc(k)}</td><td data-stat='verify-{esc(k)}'>{d}/{n}</td>"
-        f"<td data-stat='human-{esc(k)}'>{h or ''}</td><td>{rounds.get(k) or ''}</td></tr>"
-        for k, (d, n, h) in vc.items())
-    return body + ("<table><tr><th>Feature</th><th>Máy + verifier</th><th>Người chờ</th><th>Lần verify</th></tr>"
-                   + rows + "</table>")
+        f"<tr><td>{esc(k)}</td><td data-stat='verify-{esc(k)}'>{d}/{n}</td><td>{rounds.get(k) or ''}</td></tr>"
+        for k, (d, n, _) in vc.items())
+    return "<table><tr><th>Feature</th><th>Máy + verifier</th><th>Lần verify</th></tr>" + rows + "</table>"
 
 
 def render_followups(state):
@@ -193,8 +191,10 @@ def render_followups(state):
         return f'<p class="muted">không có followup</p>'
     op = [x for x in fu if x["status"] == "open"]
     body = stat("followups-open", "đang mở", len(op)) + stat("followups", "tổng", len(fu))
-    return body + "<table><tr><th>#</th><th>Feature</th><th>Việc</th><th>Nguồn</th></tr>" + "".join(
-        f"<tr><td>{x['id']}</td><td>{esc(x['feature'])}</td><td>{esc(x['text'])}</td><td>{esc(x['source'])}</td></tr>"
+    level = {"vua": "vừa", "nhe": "nhẹ"}
+    return body + "<table><tr><th>#</th><th>Feature</th><th>Mức</th><th>Việc</th><th>Nguồn</th></tr>" + "".join(
+        f"<tr><td>{x['id']}</td><td>{esc(x['feature'])}</td><td>{level.get(x.get('severity'), '')}</td>"
+        f"<td>{esc(x['text'])}</td><td>{esc(x['source'])}</td></tr>"
         for x in op) + "</table>"
 
 
@@ -209,6 +209,21 @@ def render_audit(a):
     if a["boundary_violations"]:
         body += "<ul>" + "".join(f"<li>{esc(v['from'])} → {esc(v['to'])}</li>" for v in a["boundary_violations"][:10]) + "</ul>"
     return body
+
+
+GUARD_LABELS = {"grep-symbol": "grep symbol bị chặn", "grep-nudge": "grep symbol lọt cổng",
+                "grep-allow-prefix": "còn gắn lối thoát grep cũ", "bash-write": "ghi file bằng Bash bị chặn",
+                "bash-write-allowed": "ghi file bằng Bash qua lối thoát", "state-edit": "sửa tay state.json",
+                "impl-edit": "sửa tay implementation.md"}
+
+
+def render_guard(g):
+    if not g or not g["kinds"]:
+        return f'<p class="muted">{NO_DATA}</p>'
+    body = "".join(stat(f"guard-{k}", GUARD_LABELS.get(k, k), n) for k, n in g["kinds"].items())
+    if g["symbols"]:
+        body += "<p>symbol bị grep nhiều nhất: " + ", ".join(f"{esc(s)} ×{n}" for s, n in g["symbols"]) + "</p>"
+    return body + f"<p class='muted'>từ {esc(g['first'])} đến {esc(g['last'])}</p>"
 
 
 def build(root):
@@ -233,6 +248,7 @@ def build(root):
         section("verify", "Verify", render_verify(vc, state), "docs/napoleon/features/*/verify.md + state.json"),
         section("followups", "Việc hẹn lại", render_followups(state), "docs/napoleon/state.json"),
         section("audit", "Audit", render_audit(a), f"audit.py (source: {a['source'] if a else '—'})"),
+        section("guard", "Hook chặn", render_guard(guard.stats(root)), "reports/guard.jsonl"),
         "</body></html>",
     ]
     return "\n".join(parts)

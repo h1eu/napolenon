@@ -30,7 +30,7 @@ Một câu trả lời cần nhiều bước → bắt đầu bằng `explore`, 
 - Chỉ cần biết symbol định nghĩa ở đâu → Bash `codegraph query <tên>`.
 
 ## Cổng chặn grep
-`guard.py` từ chối `grep -r`/`rg`/tool Grep khi mẫu tìm là đúng một tên symbol có trong index và phạm vi là thư mục code. Bị chặn → dùng lệnh ghi trong lời chặn. Cần tìm tên đó như văn bản (comment, chuỗi, file chưa index) → Bash với `NAPOLEON_ALLOW_GREP=1` đặt trước lệnh grep.
+`guard.py` từ chối `grep -r`/`rg`/tool Grep khi mẫu tìm là đúng một tên symbol có trong index và phạm vi là thư mục code. Lời chặn mang sẵn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng tên đó xuất hiện. Đọc nó rồi làm tiếp, không grep lại. Không có lối thoát cho việc này. Mẫu regex, nhiều tên, hoặc grep trong một file cụ thể vốn không bị chặn.
 
 ## Trước bước plan
 ```bash

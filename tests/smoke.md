@@ -34,13 +34,13 @@ Chạy lần lượt 5 lần (mỗi lần một bước). Kỳ vọng:
 - plan: `codegraph status` được gọi; `plan.md` có task kèm file và test; `state.py show` thấy task `todo`.
 - build: sửa file bằng Write/Edit → hook in output `dart format`/`dart analyze`; thử `cat > lib/x.dart <<EOF` → bị `guard.py` chặn; `state.py task done` in dòng `conform:` và `test:` rồi mới chuyển `done`; thử task có lỗi conform → task **không** chuyển `done`.
 - verify: `verify.md` có 4 mục, agent verifier và bug-hunter được gọi song song, mục "Săn lỗi" có bảng kịch bản, bảng yêu cầu có bằng chứng `file:dòng`; `state.py verify todo-list pass` ghi được.
-- done: `feature step todo-list done` chặn khi còn ô trống ngoài mục Người, qua được khi chỉ còn ô ở mục Người và in "N mục Người để pending"; `journal.md` có mục mới, `state.py show` thấy `[done]`.
+- done: `feature step todo-list done` chặn khi còn ô trống ngoài mục Người, qua được khi chỉ còn ô ở mục Người (không in nhắc gì về mục Người); `journal.md` có mục mới, `state.py show` thấy `[done]`.
 
 ## 6. Phiên mới
 Đóng, mở lại Claude Code. Kỳ vọng: hook in ≤ 5 dòng trạng thái. `/where` in state + journal.
 
 ## 7. `/report`
-Kỳ vọng: `reports/roadmap.html` mở được, số feature/task khớp `state.py show`, mục Commit "không có dữ liệu" nếu chưa `git init`, mỗi bảng có "nguồn: ...", mục Verify tách "máy + verifier" với "người chờ", có mục "Việc hẹn lại".
+Kỳ vọng: `reports/roadmap.html` mở được, số feature/task khớp `state.py show`, mục Commit "không có dữ liệu" nếu chưa `git init`, mỗi bảng có "nguồn: ...", mục Verify chỉ đếm "máy + verifier", có mục "Việc hẹn lại" kèm cột Mức.
 
 ## 7b. Test theo diff
 ```bash

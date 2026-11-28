@@ -33,12 +33,12 @@ Lệnh tự làm, không tin lời ai: `conform.py` trên `--files` của task, 
 - Sau khi done thì commit một commit cho task đó (`state.py` lưu sha làm mốc diff cho task sau). Chưa commit → task sau chạy test trên diff gộp, rộng hơn mức cần.
 
 ## Quay lui
-- verify fail → `state.py verify <tên> fail --issue <nhãn>` (nhãn ngắn, lặp lại được: `hardcode`, `ham-dai`, `thieu-test`, `lech-design`) → `feature step <tên> build` → mở lại task liên quan hoặc `task add` task sửa.
+- verify fail → `state.py verify <tên> fail --issue <nhãn>` (nhãn trong danh sách cố định, xem skill `verifying`; nhãn lạ bị từ chối) → `feature step <tên> build` → mở lại task liên quan hoặc `task add` task sửa.
 - Nhãn lỗi lặp ở ≥ 2 feature → `state.py` nhắc chạy `/retro` để chặn bằng máy. Làm, đừng bỏ qua.
 - plan sai khi build → sửa `plan.md`, `task add`/cập nhật, ghi một dòng "đổi plan vì …" vào `plan.md`.
 
-## Mục Người được phép pending
-`feature step … done` chặn khi còn ô trống ngoài mục `## Người`; ô trong mục Người thì chỉ nhắc và đếm — người dùng tự kiểm sau bằng `state.py human <tên> list` / `tick <n>`. Không tự tick hộ. Không coi feature là chưa xong chỉ vì mục Người còn trống.
+## Mục Người là tuỳ chọn
+`feature step … done` chặn khi còn ô trống ngoài mục `## Người`; ô trong mục Người không chặn, không đếm, không nhắc — người dùng muốn thì kiểm bằng `state.py human <tên> list` / `tick <n>`. Không tự tick hộ. Không coi feature là chưa xong chỉ vì mục Người còn trống.
 
 ## Phiên mới giữa chừng
 1. `state.py show --brief` (hook SessionStart đã in).

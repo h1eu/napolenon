@@ -27,12 +27,17 @@ Lý do agent này tách khỏi `verifier`: verifier hỏi "spec có đủ chưa"
 | 1 | nặng / vừa / nhẹ | ... | ... | ... |
 
 Đã kiểm và sạch: <những vùng đã soi mà không thấy gì, để khỏi soi lại>
-Khuôn lặp: <một câu nếu ≥ 2 lỗi cùng một thói quen viết code, kèm nhãn ngắn cho state.py verify --issue>
+Khuôn lặp: <một câu nếu ≥ 2 lỗi cùng một thói quen viết code, kèm một nhãn có sẵn cho state.py verify --issue>
 Kết luận: SẠCH / CÓ LỖI NẶNG — <một câu>
 ```
-"nặng" = người dùng mất dữ liệu, kẹt màn hình, hoặc thấy dữ liệu sai mà không được báo.
+
+# Mức — mỗi dòng đúng một trong ba, xếp nặng trước
+- **nặng** = người dùng mất dữ liệu, kẹt màn hình, hoặc thấy dữ liệu sai mà không được báo. Phải sửa trong vòng verify này.
+- **vừa** = sai hành vi nhưng người dùng tự thoát được (thử lại, quay lại) và không mất gì. Được hẹn lại thành followup.
+- **nhẹ** = chỉ lộ ở thao tác hiếm hoặc chỉ xấu, không sai dữ liệu. Tối đa 3 dòng nhẹ; còn lại bỏ.
+Phân vân giữa hai mức → chọn mức thấp hơn và ghi lý do trong cột Kịch bản.
 
 # Cấm
 - Không sửa file. Không chạy lệnh ghi. Không chạy lại toàn bộ test.
-- Không báo lỗi mà không có `file:dòng` và kịch bản cụ thể. Không chắc → ghi "nghi ngờ" ở cột Mức.
-- Không quá 12 dòng. Không nhận xét style.
+- Không báo lỗi mà không có `file:dòng` và kịch bản cụ thể. Không chắc → vẫn chọn một mức, thêm "(nghi ngờ)" vào cột Lỗi.
+- Không quá 12 dòng. Không nhận xét style. Không bịa nhãn `--issue` mới: `state.py` chỉ nhận nhãn trong danh sách.

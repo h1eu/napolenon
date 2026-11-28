@@ -416,8 +416,21 @@ class GateTest(unittest.TestCase):
         r = run(self.root, "feature", "step", "login", "done")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(state_of(self.root)["features"]["login"]["step"], "done")
-        self.assertIn("2 mục Người", r.stdout)
+        self.assertNotIn("mục Người", r.stdout)                      # tuỳ chọn: không nhắc như nợ
         self.assertEqual(len(state_of(self.root)["features"]["login"]["human"]), 2)
+        self.assertNotIn("Người", run(self.root, "show").stdout)
+
+    def test_conform_unrunnable_blocks_done(self):
+        """conform timeout/không chạy được (rc -1) không được tính là đạt."""
+        import importlib.util
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("state_gate", TOOL)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with mock.patch.object(mod, "run_tool", return_value=(-1, "conform.py không chạy được (TimeoutExpired)")):
+            ok, msg = mod.gate_conform(self.root, ["lib/a.dart"])
+        self.assertFalse(ok)
+        self.assertIn("TimeoutExpired", msg)
 
     def test_human_list_and_tick(self):
         write(self.root, "docs/napoleon/features/login/verify.md",
@@ -449,6 +462,63 @@ class GateTest(unittest.TestCase):
         self.assertNotIn("thêm chip B26", run(self.root, "followup", "list").stdout)
         self.assertIn("thêm chip B26", run(self.root, "followup", "list", "--all").stdout)
         self.assertEqual(run(self.root, "followup", "done", "9").returncode, 1)
+
+    def test_verify_rejects_unknown_issue_tag(self):
+        r = run(self.root, "verify", "login", "fail", "--issue", "privacy-erase-single-trigger")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("nuot-loi", r.stderr)                            # in danh sách nhãn hợp lệ
+        self.assertIn("issue_tags", r.stderr)                          # và cách thêm nhãn riêng của dự án
+        self.assertEqual(state_of(self.root)["features"]["login"]["verify"], [])
+
+    def test_verify_accepts_project_issue_tags(self):
+        self.toolchain({"test": "exit 0", "issue_tags": ["etag-thieu-khoa"]})
+        r = run(self.root, "verify", "login", "fail", "--issue", "etag-thieu-khoa", "--issue", "nuot-loi")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(state_of(self.root)["features"]["login"]["verify"][0]["issues"], ["etag-thieu-khoa", "nuot-loi"])
+
+    def test_followup_severity_recorded_and_listed_heaviest_first(self):
+        run(self.root, "followup", "add", "login", "lệch 1px", "--source", "bug-hunter", "--severity", "nhe")
+        run(self.root, "followup", "add", "login", "chạm đôi push hai lần", "--source", "bug-hunter", "--severity", "vua")
+        self.assertEqual([x["severity"] for x in state_of(self.root)["followups"]], ["nhe", "vua"])
+        out = run(self.root, "followup", "list").stdout
+        self.assertLess(out.index("chạm đôi"), out.index("lệch 1px"))
+        self.assertIn("vừa", out)
+
+    def test_followup_from_bug_hunter_needs_severity(self):
+        r = run(self.root, "followup", "add", "login", "x", "--source", "bug-hunter")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--severity", r.stderr)
+        self.assertEqual(state_of(self.root)["followups"], [])
+
+    def test_followup_heavy_is_rejected(self):
+        r = run(self.root, "followup", "add", "login", "mất dữ liệu", "--source", "bug-hunter", "--severity", "nang")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("build", r.stderr)
+        self.assertEqual(state_of(self.root)["followups"], [])
+
+    def test_followup_cap_per_feature(self):
+        run(self.root, "feature", "add", "profile")
+        for i in range(5):
+            self.assertEqual(run(self.root, "followup", "add", "login", f"việc {i}").returncode, 0)
+        r = run(self.root, "followup", "add", "login", "việc thứ sáu")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("5", r.stderr)
+        self.assertEqual(run(self.root, "followup", "add", "profile", "feature khác vẫn thêm được").returncode, 0)
+        run(self.root, "followup", "done", "1")
+        self.assertEqual(run(self.root, "followup", "add", "login", "đóng một cái thì thêm được").returncode, 0)
+
+    def test_followup_cap_from_toolchain(self):
+        self.toolchain({"test": "exit 0", "followup_max": 1})
+        run(self.root, "followup", "add", "login", "a")
+        self.assertEqual(run(self.root, "followup", "add", "login", "b").returncode, 1)
+
+    def test_old_followup_without_severity_still_lists(self):
+        s = state_of(self.root)
+        s["followups"] = [{"id": 1, "feature": "login", "text": "cũ", "source": "", "status": "open", "at": ""}]
+        write(self.root, "docs/napoleon/state.json", json.dumps(s))
+        r = run(self.root, "followup", "list")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("cũ", r.stdout)
 
 
 class NoCommitTest(unittest.TestCase):

@@ -148,9 +148,8 @@ def overview(features):
     for name, f in features.items():
         tasks = f.get("tasks") or []
         done = sum(1 for t in tasks if t.get("status") == "done")
-        waiting = sum(1 for h in f.get("human") or [] if not h.get("done"))
-        rows.append([name, f.get("step"), f"{done}/{len(tasks)}", _verify_text(f), waiting or None])
-    return section("Tổng quan", table(["Feature", "Bước", "Task xong", "Verify", "Người chờ"], rows),
+        rows.append([name, f.get("step"), f"{done}/{len(tasks)}", _verify_text(f)])
+    return section("Tổng quan", table(["Feature", "Bước", "Task xong", "Verify"], rows),
                    "docs/napoleon/state.json")
 
 
@@ -225,9 +224,8 @@ def _verify_line(root, name, f, counts):
             items.append(s + (f" ({', '.join(issues)})" if issues else ""))
         parts.append(", ".join(items))
     if name in counts:
-        done, total, human = counts[name]
+        done, total, _ = counts[name]
         parts.append(f"máy+verifier {done}/{total}")
-        parts.append(f"người chờ {human}")
     return f"{name} — verify " + " · ".join(parts) if parts else None
 
 

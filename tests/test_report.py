@@ -64,11 +64,24 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("https://", html)
         self.assertNotIn("<script src", html)
 
-    def test_verify_counts_separate_machine_from_human(self):
+    def test_guard_section_counts_from_log(self):
+        self.assertIn("không có dữ liệu", re.search(r'id="guard".*?</section>', self.render(), re.S).group(0))
+        log = self.root / "reports/guard.jsonl"
+        log.write_text('{"at": "2026-11-28T10:00:00", "kind": "grep-symbol", "detail": "CompareTray", "tool": "Bash"}\n'
+                       '{"at": "2026-11-28T10:01:00", "kind": "grep-symbol", "detail": "CompareTray", "tool": "Grep"}\n'
+                       'dòng hỏng\n'
+                       '{"at": "2026-11-28T10:02:00", "kind": "bash-write", "detail": "lib/a.dart", "tool": "Bash"}\n',
+                       encoding="utf-8")
         html = self.render()
-        self.assertRegex(html, r"data-stat='verify-login'>3/3<")    # máy + verifier
-        self.assertRegex(html, r"data-stat='human-login'>1<")       # người chờ, không kéo tỉ lệ xuống
-        self.assertRegex(html, r'data-stat="verify-human">1<')
+        self.assertRegex(html, r'data-stat="guard-grep-symbol">2<')
+        self.assertRegex(html, r'data-stat="guard-bash-write">1<')
+        self.assertIn("CompareTray ×2", html)
+
+    def test_verify_counts_machine_only(self):
+        html = self.render()
+        self.assertRegex(html, r"data-stat='verify-login'>3/3<")    # ô mục Người không kéo tỉ lệ xuống
+        self.assertNotIn("verify-human", html)                       # mục Người tuỳ chọn, không đếm như nợ
+        self.assertNotIn("Người chờ", html)
 
     def test_followups_section(self):
         tool("state.py", self.root, "followup", "add", "login", "thêm chip B26", "--source", "ADR-020")

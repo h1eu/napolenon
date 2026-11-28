@@ -29,6 +29,6 @@ Ngày: <YYYY-MM-DD>
 - [ ] Không còn lỗi nặng chưa có test tái hiện
 
 ## Người
-Không chặn `done`. Tick sau bằng `state.py human <tên> tick <n>`.
+Tuỳ chọn: không chặn `done`, không ai đếm. Muốn thì tick bằng `state.py human <tên> tick <n>`. Tối đa 5 dòng.
 - [ ] <việc cụ thể 1, vd: màn hình login hiển thị đúng trên iPhone SE>
 - [ ] <việc cụ thể 2>

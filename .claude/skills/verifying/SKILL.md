@@ -47,23 +47,26 @@ Săn kịch bản hỏng theo thứ tự trong agent. Không sửa file.
 ```
 Kết quả → bảng vào `verify.md` mục `## Săn lỗi`.
 - Lỗi "nặng" → về build: viết test tái hiện trước, sửa sau. Không tranh luận bằng lời; phản bác thì phản bác bằng test xanh.
-- Lỗi "vừa/nhẹ" không sửa ngay → `state.py followup add <tên> "<lỗi>" --source bug-hunter`.
+- Lỗi "nặng" không hẹn lại được: `followup add --severity nang` bị từ chối.
+- Lỗi "vừa" không sửa ngay → `state.py followup add <tên> "<lỗi>" --source bug-hunter --severity vua`.
+- Lỗi "nhẹ" → sửa nếu rẻ; không thì để nguyên trong bảng `## Săn lỗi`. Chỉ hẹn lại (`--severity nhe`) khi người dùng muốn.
+- Mỗi feature tối đa 5 followup mở (`toolchain.json` → `followup_max`). Chạm trần → tool chặn và in danh sách: sửa bớt trong feature này hoặc `followup done <id>` việc đã xong. Không gộp nhiều lỗi vào một followup để lách.
 - "Khuôn lặp" agent nêu → dùng làm nhãn `--issue` khi ghi `state.py verify`.
 
 ## Lớp 3 — Người
 Mục `## Người`: liệt kê những gì máy và verifier không kiểm được: UI nhìn đúng không, cảm giác dùng, hành vi trên thiết bị thật. Mỗi dòng một việc cụ thể để người dùng tick. Không ghi "kiểm tra tổng thể". Không tự tick.
-Mục này **không chặn** `done`: người dùng tick sau bằng `state.py human <tên> list` / `tick <n>`, và `/report` đếm riêng.
+Mục này **tuỳ chọn**: không chặn `done`, không tool nào đếm hay nhắc. Người dùng muốn thì tick bằng `state.py human <tên> list` / `tick <n>`. Tối đa 5 dòng; không có gì máy không kiểm được → ghi "Không có".
 
 ## Ghi kết quả vòng verify
 ```bash
 python3 .claude/tools/state.py verify <tên> pass
 python3 .claude/tools/state.py verify <tên> fail --issue hardcode --issue thieu-test --note "lần 1"
 ```
-Nhãn `--issue` ngắn, dùng lại giữa các feature (`hardcode`, `ham-dai`, `nhieu-tham-so`, `thieu-test`, `lech-design`, `chua-tra-doc`, `trung-code`, `hoi-quy`, `co-khong-danh-tinh`, `nuot-loi`, `ban-sao-state`, `giat`). Nhãn lặp ở ≥ 2 feature → tool nhắc `/retro`; chặn nó bằng rule/test thay vì nhắc nhau lần nữa.
+Nhãn `--issue` lấy từ danh sách cố định: `hardcode`, `ham-dai`, `nhieu-tham-so`, `thieu-test`, `lech-spec`, `lech-design`, `chua-tra-doc`, `trung-code`, `hoi-quy`, `co-khong-danh-tinh`, `nuot-loi`, `ban-sao-state`, `giat`. Nhãn lạ → tool từ chối. Chọn nhãn gần nhất, chi tiết ghi vào `--note`. Loại lỗi mới thật sự → hỏi người dùng rồi thêm vào `toolchain.json` khoá `issue_tags`. Nhãn lặp ở ≥ 2 feature → tool nhắc `/retro`; chặn nó bằng rule/test thay vì nhắc nhau lần nữa.
 
 ## Format `verify.md`
 Từ `templates/verify.md`. Bốn heading cố định `## Máy`, `## Verifier`, `## Săn lỗi`, `## Người`.
-- `report.py` đếm ô ngoài mục Người là "máy + verifier", ô trong mục Người là "chờ bạn".
+- `report.py` đếm ô ngoài mục Người là "máy + verifier"; ô trong mục Người không đếm.
 - `state.py feature step <tên> done` chặn nếu còn ô trống ngoài mục Người.
 
 ## Cấm

@@ -124,14 +124,22 @@ OUT=$(pre Write '{"file_path":"docs/napoleon/implementation.md"}')
 echo "$OUT" | grep -q "implementation.py" || fail "thông báo không chỉ sang implementation.py"
 
 echo "test_guard_blocks_recursive_symbol_grep"
-CG=$(tmp); mkdir -p "$CG/.codegraph" "$CG/lib" "$CG/bin"; printf '#!/bin/sh\n' > "$CG/bin/codegraph"; chmod +x "$CG/bin/codegraph"
+CG=$(tmp); mkdir -p "$CG/.codegraph" "$CG/lib" "$CG/test" "$CG/bin"; printf '#!/bin/sh\n' > "$CG/bin/codegraph"; chmod +x "$CG/bin/codegraph"
+printf '// khay so sánh\n\nclass CompareTray {}\n' > "$CG/lib/compare_tray.dart"
+printf "import 'compare_tray.dart';\n\nclass HomePage {\n  final tray = CompareTray();\n  // CompareTray dùng lại ở đây\n}\n" > "$CG/lib/home.dart"
+printf 'void main() { CompareTrayX(); }\n' > "$CG/test/other_test.dart"
 python3 - "$CG/.codegraph/codegraph.db" <<'EOF'
 import sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
-con.execute("CREATE TABLE nodes (name TEXT, kind TEXT)")
-con.executemany("INSERT INTO nodes VALUES (?, ?)",
-                [(n, "class") for n in ("CompareTray", "ImageCompressor", "MeRepository", "MarketSource")]
-                + [("criterionLabel", "function"), ("showModalBottomSheet", "import")])
+con.execute("CREATE TABLE nodes (id TEXT, kind TEXT, name TEXT, file_path TEXT, start_line INTEGER)")
+con.execute("CREATE TABLE edges (source TEXT, target TEXT, kind TEXT, line INTEGER)")
+con.executemany("INSERT INTO nodes VALUES (?, ?, ?, ?, ?)",
+                [("c:" + n, "class", n, f, 3) for n, f in (("CompareTray", "lib/compare_tray.dart"), ("HomePage", "lib/home.dart"),
+                                                       ("ImageCompressor", "lib/img.dart"), ("MeRepository", "lib/me.dart"),
+                                                       ("MarketSource", "lib/market.dart"))]
+                + [("f:criterionLabel", "function", "criterionLabel", "lib/c.dart", 9),
+                   ("i:1", "import", "showModalBottomSheet", "lib/home.dart", 1)])
+con.execute("INSERT INTO edges VALUES ('c:HomePage', 'c:CompareTray', 'instantiates', 4)")
 con.commit()
 EOF
 cg_pre() { printf '{"tool_name":"%s","tool_input":%s}' "$1" "$2" | CLAUDE_PROJECT_DIR="$CG" PATH="$CG/bin:$PATH" python3 "$G"; }
@@ -139,9 +147,12 @@ while IFS= read -r CMD; do
   [ -n "$CMD" ] || continue
   OUT=$(cg_pre Bash "$(json_cmd "$CMD")")
   [ "$(echo "$OUT" | decision)" = "deny" ] || fail "không chặn: $CMD → $OUT"
-  echo "$OUT" | grep -q "codegraph query" || fail "lời chặn thiếu lệnh thay thế: $CMD"
+  echo "$OUT" | grep -q "Định nghĩa" || fail "lời chặn thiếu đáp án: $CMD"
+  echo "$OUT" | grep -q "NAPOLEON_ALLOW_GREP" && fail "lời chặn còn quảng cáo lối thoát: $CMD"
 done <<'CASES'
 grep -rn CompareTray lib
+NAPOLEON_ALLOW_GREP=1 grep -rn CompareTray lib
+FOO=1 BAR=2 grep -rn CompareTray lib
 grep -rn "criterionLabel" lib test
 grep -rIl "ImageCompressor" .
 rg MeRepository
@@ -168,13 +179,55 @@ grep -rn showModalBottomSheet lib
 grep -rn matchesGoldenFile test
 flutter test | grep CompareTray
 git log --oneline | grep -c FoodRepository
-NAPOLEON_ALLOW_GREP=1 grep -rn CompareTray lib
+ARG=1 grep -n CompareTray lib/home.dart
 grep -rn "CompareTray\|FoodTray" lib
 CASES
 OUT=$(cg_pre Grep '{"pattern":"CompareTray","path":"lib/a.dart"}')
 [ "$(echo "$OUT" | decision)" = "allow" ] || fail "chặn nhầm tool Grep trong một file: $OUT"
 OUT=$(cg_pre Grep '{"pattern":"TODO: sửa sau"}')
 [ "$(echo "$OUT" | decision)" = "allow" ] || fail "chặn nhầm tool Grep tìm văn bản: $OUT"
+
+reason() { python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["permissionDecisionReason"])'; }
+
+echo "test_guard_deny_carries_the_answer"
+MSG=$(cg_pre Bash "$(json_cmd 'grep -rn CompareTray lib test')" | reason)
+echo "$MSG" | grep -q "class CompareTray — lib/compare_tray.dart:3" || fail "thiếu nơi định nghĩa: $MSG"
+echo "$MSG" | grep -q "instantiates ← HomePage lib/home.dart:4" || fail "thiếu quan hệ trong graph: $MSG"
+echo "$MSG" | grep -q "lib/home.dart: 4, 5" || fail "thiếu chỗ xuất hiện theo dòng: $MSG"
+echo "$MSG" | grep -q "other_test.dart" && fail "khớp nhầm tên dài hơn (CompareTrayX): $MSG"
+MSG=$(cg_pre Grep '{"pattern":"CompareTray","path":"lib"}' | reason)
+echo "$MSG" | grep -q "lib/home.dart: 4, 5" || fail "tool Grep bị chặn không kèm đáp án: $MSG"
+
+echo "test_guard_env_hatch_no_longer_opens_symbol_grep"
+OUT=$(printf '{"tool_name":"Bash","tool_input":%s}' "$(json_cmd 'grep -rn CompareTray lib')" \
+  | CLAUDE_PROJECT_DIR="$CG" PATH="$CG/bin:$PATH" NAPOLEON_ALLOW_GREP=1 python3 "$G")
+[ "$(echo "$OUT" | decision)" = "deny" ] || fail "biến NAPOLEON_ALLOW_GREP vẫn mở lối: $OUT"
+
+echo "test_guard_deny_survives_minimal_schema"
+OLD=$(tmp); mkdir -p "$OLD/.codegraph" "$OLD/lib"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE nodes (name TEXT, kind TEXT)"); c.execute("INSERT INTO nodes VALUES (?, ?)", ("CompareTray", "class")); c.commit()' "$OLD/.codegraph/codegraph.db"
+OUT=$(printf '{"tool_name":"Bash","tool_input":%s}' "$(json_cmd 'grep -rn CompareTray lib')" | CLAUDE_PROJECT_DIR="$OLD" PATH="$CG/bin:$PATH" python3 "$G")
+[ "$(echo "$OUT" | decision)" = "deny" ] || fail "schema tối giản làm guard thôi chặn: $OUT"
+
+echo "test_guard_logs_decisions_and_stats"
+LOG="$CG/reports/guard.jsonl"
+[ -f "$LOG" ] || fail "không ghi log: $LOG"
+grep -q '"kind": "grep-symbol"' "$LOG" || fail "log thiếu lần chặn grep symbol"
+grep -q '"kind": "grep-allow-prefix"' "$LOG" || fail "log thiếu lần gắn tiền tố lối thoát cũ"
+grep -q '"detail": "CompareTray"' "$LOG" || fail "log thiếu tên symbol"
+printf '{"tool_name":"Bash","tool_input":%s}' "$(json_cmd 'cat > lib/a.dart <<EOF')" | CLAUDE_PROJECT_DIR="$CG" python3 "$G" >/dev/null
+printf '{"tool_name":"Bash","tool_input":%s}' "$(json_cmd 'cat > lib/a.dart <<EOF')" | CLAUDE_PROJECT_DIR="$CG" NAPOLEON_ALLOW_BASH_WRITES=1 python3 "$G" >/dev/null
+grep -q '"kind": "bash-write"' "$LOG" || fail "log thiếu lần chặn ghi bằng Bash"
+grep -q '"kind": "bash-write-allowed"' "$LOG" || fail "log thiếu lần mở lối ghi bằng Bash"
+STATS=$(python3 "$G" --stats --root "$CG")
+echo "$STATS" | grep -q "grep-symbol" || fail "--stats thiếu grep-symbol: $STATS"
+echo "$STATS" | grep -q "CompareTray" || fail "--stats thiếu symbol hay bị grep: $STATS"
+N=$(python3 "$G" --stats --json --root "$CG" | python3 -c 'import json,sys; print(json.load(sys.stdin)["kinds"]["bash-write"])')
+[ "$N" = "1" ] || fail "--stats --json đếm sai bash-write: $N"
+RO=$(tmp); mkdir -p "$RO/.codegraph"; cp "$CG/.codegraph/codegraph.db" "$RO/.codegraph/"; touch "$RO/reports"
+OUT=$(printf '{"tool_name":"Bash","tool_input":%s}' "$(json_cmd 'grep -rn CompareTray lib')" | CLAUDE_PROJECT_DIR="$RO" PATH="$CG/bin:$PATH" python3 "$G")
+[ "$(echo "$OUT" | decision)" = "deny" ] || fail "không ghi được log làm hỏng quyết định: $OUT"
+[ -n "$(python3 "$G" --stats --root "$(tmp)")" ] || fail "--stats không có log phải in một dòng báo trống"
 
 echo "test_guard_symbol_grep_allowed_without_index"
 OUT=$(pre Bash "$(json_cmd 'grep -rn CompareTray lib')")

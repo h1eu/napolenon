@@ -24,7 +24,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cgdb import DB_REL, open_db  # noqa: E402
 from globs import excluded_globs, is_excluded  # noqa: E402
-from imports import LANG_BY_EXT, read_imports  # noqa: E402
+from imports import LANG_BY_EXT, read_imports, read_parts  # noqa: E402
 
 MODULE_MAP_REL = Path(".claude/instructions/module-map.md")
 SKIP_DIRS = {".git", ".codegraph", ".claude", "build", "node_modules", ".dart_tool", ".gradle", ".idea", "test", "tests",
@@ -185,6 +185,11 @@ def edges_from_scan(root, skip=SKIP_DIRS):
                         edges.append((rel, t))
             elif not imp.startswith("."):
                 external[external_key(imp)] += 1
+        # file `part of` không ai import; thư viện chủ là nơi duy nhất dùng nó
+        for part in read_parts(root / rel):
+            for t in idx.resolve(rel, part, lang) or []:
+                if t != rel:
+                    edges.append((rel, t))
     # Ngôn ngữ có import nhưng không resolve được cái nào (trừ swift: không có file↔file là bình thường)
     unreliable = sorted(l for l in seen if l not in resolved_langs and l != "swift")
     notes = [f"scan không resolve import {l} ({seen[l]} import) — orphans/module_edges cho {l} không tin được"
@@ -248,7 +253,12 @@ def _read_graph(root, con):
         roots = {str(q).split(".")[0] for (q,) in con.execute(
             f'SELECT "{qn}" FROM "{node_t}" WHERE lower(kind) IN (\'class\',\'interface\',\'object\',\'function\',\'enum\') AND "{qn}" IS NOT NULL')}
         pkg = package_name(root)
-        for (name,) in con.execute(f'SELECT name FROM "{node_t}" WHERE lower(kind) = \'import\' AND name IS NOT NULL'):
+        pc = next(c for c in ncs if PATH_COL.match(c))
+        # Cùng phạm vi với scan: codegraph index cả repo, import của test và tool harness không phải dep của dự án
+        for name, pth in con.execute(
+                f'SELECT name, "{pc}" FROM "{node_t}" WHERE lower(kind) = \'import\' AND name IS NOT NULL'):
+            if pth and not in_scope(_norm_path(root, pth)):
+                continue
             name = str(name)
             if name.startswith("package:"):
                 if pkg and name[len("package:"):].split("/")[0] == pkg:
@@ -256,7 +266,6 @@ def _read_graph(root, con):
             elif name.startswith(".") or "/" in name or name.split(".")[0] in roots:
                 continue                            # import theo đường dẫn hoặc package nội bộ
             external[external_key(name)] += 1
-# Cùng phạm vi với scan: bỏ test, tool của harness, thư mục build — codegraph index cả repo
     return nodes, raw, dict(external)
 
 

@@ -5,13 +5,15 @@
    Phải dùng Write/Edit để hook format/analyze (check.sh) chạy được.
 2. Sửa tay docs/napoleon/state.json — trạng thái chỉ đi qua state.py.
 3. grep/rg đệ quy (hoặc tool Grep) trong thư mục code tìm đúng một tên symbol đã có trong index codegraph.
-   Câu nhắc sau khi grep xong không đổi được thói quen; chặn kèm lệnh thay thế thì có.
+   Lời chặn mang luôn đáp án (nơi định nghĩa, quan hệ trong graph, các dòng xuất hiện): bị chặn mà trắng tay
+   thì lách rẻ hơn tuân thủ. Không có lối thoát cho việc này — mẫu regex hay grep một file vốn không bị chặn.
 
   guard.py           # PreToolUse: chặn (3 việc trên)
   guard.py --post    # PostToolUse: nhắc dùng codegraph cho các lần grep symbol còn lọt, không chặn
+  guard.py --stats [--json] [--root DIR]   # đếm quyết định đã ghi ở reports/guard.jsonl
 
 stdin: JSON của hook. stdout: JSON quyết định / additionalContext. Luôn exit 0.
-Mở lối thoát: NAPOLEON_ALLOW_BASH_WRITES=1 (vd: script dựng fixture); NAPOLEON_ALLOW_GREP=1 đặt trước lệnh grep.
+Mở lối thoát: NAPOLEON_ALLOW_BASH_WRITES=1 (vd: script dựng fixture).
 """
 import json
 import os
@@ -20,9 +22,12 @@ import shlex
 import shutil
 import sqlite3
 import sys
+from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cgdb import open_db  # noqa: E402
 from imports import LANG_BY_EXT  # noqa: E402
 
@@ -52,7 +57,8 @@ DENY_BASH = ("Ghi file nguồn bằng Bash thì hook format/analyze không chạ
              "Thật sự cần script: đặt NAPOLEON_ALLOW_BASH_WRITES=1 trước lệnh và nói rõ vì sao.")
 DENY_STATE = ("state.json chỉ sửa qua .claude/tools/state.py (feature/task/verify/human/followup).\n"
               "Xem: python3 .claude/tools/state.py --help")
-GREP = re.compile(r"(?:^|[|;&]|\$\()\s*(?:grep|rg)\b")          # chỉ khi grep là đầu một lệnh
+# Chỉ khi grep là đầu một lệnh; gán biến đứng trước (`X=1 grep`) không làm nó thôi là lệnh grep.
+GREP = re.compile(r"(?:^|[|;&]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*(grep|rg)\b")
 GREP_SYMBOL = re.compile(r"(?<![\w-])['\"]?([A-Z][a-zA-Z0-9]*[a-z][A-Za-z0-9]*)['\"]?")
 GREP_DIR = re.compile(r"(?:^|\s)(?:lib|src|app|main)(?:/|\s|$)")
 NUDGE = ("napoleon: tìm symbol '{name}' thì dùng codegraph (codegraph_search / codegraph_callers / codegraph_impact) "
@@ -62,14 +68,17 @@ BARE_SYMBOL = re.compile(r"(?:[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z][a-z0-9]*(?
 CODE_ROOTS = {"lib", "src", "app", "main", "test", "tests", "packages", "pkg", "cmd", "internal"}
 GREP_VALUE_FLAGS = {"-A", "-B", "-C", "-m", "-f", "-g", "-t", "-T", "--include", "--exclude", "--exclude-dir",
                     "--glob", "--type", "--max-count", "--context"}
-ALLOW_GREP = "NAPOLEON_ALLOW_GREP"
-DENY_GREP = ("'{name}' là tên symbol — tìm đệ quy trong code thì hỏi codegraph, không grep.\n"
-             "- Định nghĩa ở đâu: Bash `codegraph query {name}`\n"
-             "- Ai gọi, sửa thì ảnh hưởng gì: codegraph_callers / codegraph_impact (chưa thấy tool → ToolSearch "
+OLD_GREP_HATCH = "NAPOLEON_ALLOW_GREP"         # lối thoát đã bỏ; còn thấy trong lệnh thì ghi log để biết thói quen cũ
+DENY_GREP = ("'{name}' là symbol đã index — kết quả ở ngay dưới, không cần grep lại.\n"
+             "{answer}\n"
+             "Ai gọi gián tiếp, sửa thì ảnh hưởng gì: codegraph_callers / codegraph_impact (chưa thấy tool → ToolSearch "
              "\"select:mcp__codegraph__codegraph_search,mcp__codegraph__codegraph_callers,"
-             "mcp__codegraph__codegraph_impact\")\n"
-             "Grep trong một file cụ thể vẫn được. Cần tìm chữ này như văn bản (comment, chuỗi, file chưa index): "
-             "Bash với " + ALLOW_GREP + "=1 đặt trước lệnh grep.")
+             "mcp__codegraph__codegraph_impact\").\n"
+             "Xem ngữ cảnh một chỗ: Read file tại dòng đó, hoặc grep -n trong đúng file đó.")
+LOG_REL = Path("reports/guard.jsonl")
+SCAN_SKIP = {".git", ".codegraph", "build", "node_modules", ".dart_tool", ".gradle", ".idea", "Pods"}
+MAX_SCAN_FILES, MAX_FILE_BYTES = 5000, 1_000_000
+MAX_DEFS, MAX_RELATIONS, MAX_HIT_FILES, MAX_HIT_LINES = 5, 12, 25, 8
 
 
 def project_dir():
@@ -84,7 +93,43 @@ def inside_project(path):
         return False
 
 
-def deny(reason):
+def log(kind, detail="", tool=""):
+    """Một dòng mỗi quyết định, để /retro và /report đọc số thay vì đào transcript. Ghi hỏng thì thôi."""
+    try:
+        p = project_dir() / LOG_REL
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": datetime.now().replace(microsecond=0).isoformat(), "kind": kind,
+                                "detail": detail, "tool": tool}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def stats(root):
+    """{"kinds": {loại: số lần}, "symbols": [(tên, số lần grep bị chặn)], "first", "last"} từ log; chưa có log → rỗng."""
+    kinds, symbols, first, last = Counter(), Counter(), "", ""
+    try:
+        lines = (Path(root) / LOG_REL).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or not e.get("kind"):
+            continue
+        kinds[e["kind"]] += 1
+        if e["kind"] == "grep-symbol" and e.get("detail"):
+            symbols[e["detail"]] += 1
+        at = str(e.get("at") or "")
+        first, last = first or at, at or last
+    return {"kinds": dict(sorted(kinds.items())), "symbols": symbols.most_common(5), "first": first, "last": last}
+
+
+def deny(reason, kind="", detail="", tool=""):
+    if kind:
+        log(kind, detail, tool)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}, ensure_ascii=False))
     sys.exit(0)
@@ -161,6 +206,91 @@ def indexed(name):
             return False
 
 
+def graph_answer(name):
+    """([dòng định nghĩa], [dòng quan hệ], tổng quan hệ) từ index. Schema thiếu cột → ([], [], 0), không ném lỗi."""
+    with open_db(project_dir()) as con:
+        if con is None:
+            return [], [], 0
+        try:
+            nodes = con.execute("SELECT id, kind, file_path, start_line FROM nodes "
+                                "WHERE name = ? AND kind NOT IN ('import', 'file') ORDER BY file_path", (name,)).fetchall()
+        except sqlite3.Error:
+            return [], [], 0
+        defs = [f"{kind} {name} — {path}:{line}" for _, kind, path, line in nodes[:MAX_DEFS]]
+        marks = ",".join("?" * len(nodes))
+        try:
+            rows = con.execute(
+                f"SELECT e.kind, s.name, s.file_path, COALESCE(e.line, s.start_line) FROM edges e "
+                f"JOIN nodes s ON s.id = e.source WHERE e.target IN ({marks}) AND e.kind != 'contains' "
+                f"ORDER BY s.file_path, 4", [n[0] for n in nodes]).fetchall() if nodes else []
+        except sqlite3.Error:
+            rows = []
+    return defs, [f"{kind} ← {src} {path}:{line}" for kind, src, path, line in rows[:MAX_RELATIONS]], len(rows)
+
+
+def scan_roots(paths, cwd):
+    """Thư mục thật ứng với đối số đường dẫn của grep (glob → phần đứng trước dấu *)."""
+    out = []
+    for raw in paths or ["."]:
+        head = raw.split("*", 1)[0]
+        head = head if head.endswith("/") or "*" not in raw else str(Path(head).parent)
+        for base in (cwd, project_dir()):
+            p = (Path(base) / (head or ".")).resolve()
+            if p.is_dir() and inside_project(p) and p not in out:
+                out.append(p)
+                break
+    return out
+
+
+def occurrences(name, roots):
+    """[(file tương đối, [dòng])] nơi tên xuất hiện nguyên từ, kèm cờ đã chạm trần số file quét."""
+    word = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])")
+    hits, seen, scanned = [], set(), 0
+    for root in roots:
+        for dirpath, dirs, files in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d not in SCAN_SKIP)
+            for fn in sorted(files):
+                full = Path(dirpath) / fn
+                if full.suffix not in LANG_BY_EXT or full in seen:
+                    continue
+                seen.add(full)
+                scanned += 1
+                if scanned > MAX_SCAN_FILES:
+                    return hits, True
+                try:
+                    if full.stat().st_size > MAX_FILE_BYTES:
+                        continue
+                    text = full.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if name not in text:
+                    continue
+                lines = [i for i, line in enumerate(text.splitlines(), 1) if word.search(line)]
+                if lines:
+                    hits.append((full.relative_to(project_dir()).as_posix(), lines))
+    return hits, False
+
+
+def answer(name, paths, cwd):
+    """Thân lời chặn: thứ lệnh grep định tìm, gọn hơn output grep."""
+    defs, relations, total = graph_answer(name)
+    out = ["Định nghĩa:"] + [f"  {d}" for d in defs or [f"(index không có vị trí) — Bash `codegraph query {name}`"]]
+    if relations:
+        more = f", hiện {len(relations)}" if total > len(relations) else ""
+        out += [f"Quan hệ trong graph ({total}{more}):"] + [f"  {r}" for r in relations]
+    hits, capped = occurrences(name, scan_roots(paths, cwd))
+    if hits:
+        n = sum(len(lines) for _, lines in hits)
+        more = f", hiện {MAX_HIT_FILES} file đầu" if len(hits) > MAX_HIT_FILES else ""
+        out.append(f"Xuất hiện nguyên từ ({n} dòng, {len(hits)} file{more}{', quét chưa hết' if capped else ''}) — file: dòng")
+        for path, lines in hits[:MAX_HIT_FILES]:
+            tail = f", … (+{len(lines) - MAX_HIT_LINES})" if len(lines) > MAX_HIT_LINES else ""
+            out.append(f"  {path}: {', '.join(map(str, lines[:MAX_HIT_LINES]))}{tail}")
+    else:
+        out.append("Xuất hiện nguyên từ: không thấy trong phạm vi lệnh grep nhắm tới.")
+    return "\n".join(out)
+
+
 def is_code_dir(path):
     """Thư mục code (hoặc glob trong đó). Một file cụ thể thì không: grep trong file là đọc, không phải tìm."""
     p = Path(path)
@@ -197,8 +327,8 @@ def grep_args(tokens):
 
 
 def bash_symbol_grep(command):
-    """Tên symbol nếu lệnh là grep/rg đệ quy tìm đúng một tên symbol trong thư mục code, không thì None."""
-    if "<<" in command or ALLOW_GREP + "=1" in command:
+    """(tên symbol, [đường dẫn]) nếu lệnh là grep/rg đệ quy tìm đúng một tên symbol trong thư mục code, không thì None."""
+    if "<<" in command:
         return None
     for m in GREP.finditer(command):
         head = command[:m.start() + 1].rstrip()
@@ -215,13 +345,14 @@ def bash_symbol_grep(command):
         except ValueError:
             continue
         short, pattern, paths = grep_args(tokens)
-        recursive = "rg" in m.group(0) or "r" in short or "R" in short
+        is_rg = m.group(1) == "rg"
+        recursive = is_rg or "r" in short or "R" in short
         if not recursive or "i" in short or not pattern or not BARE_SYMBOL.fullmatch(pattern):
             continue
-        if not paths and "rg" not in m.group(0):
+        if not paths and not is_rg:
             continue
         if all(is_code_dir(p) for p in paths):
-            return pattern
+            return pattern, paths
     return None
 
 
@@ -229,10 +360,29 @@ def tool_symbol_grep(inp):
     pattern = inp.get("pattern") or ""
     if inp.get("-i") or not BARE_SYMBOL.fullmatch(pattern):
         return None
-    return pattern if is_code_dir(inp.get("path") or ".") else None
+    path = inp.get("path") or "."
+    return (pattern, [path]) if is_code_dir(path) else None
+
+
+def print_stats(argv):
+    root = Path(argv[argv.index("--root") + 1]) if "--root" in argv[:-1] else project_dir()
+    d = stats(root)
+    if "--json" in argv:
+        print(json.dumps(d, ensure_ascii=False, indent=2))
+    elif not d["kinds"]:
+        print(f"chưa có log guard ({LOG_REL})")
+    else:
+        print(f"guard từ {d['first']} đến {d['last']} ({LOG_REL})")
+        for kind, n in d["kinds"].items():
+            print(f"- {kind}: {n}")
+        if d["symbols"]:
+            print("symbol bị grep nhiều nhất: " + ", ".join(f"{s}×{n}" for s, n in d["symbols"]))
 
 
 def main():
+    if "--stats" in sys.argv:
+        print_stats(sys.argv)
+        sys.exit(0)
     try:
         data = json.load(sys.stdin)
     except (ValueError, OSError):
@@ -242,23 +392,30 @@ def main():
     if "--post" in sys.argv:
         text = nudge(inp.get("command", "")) if tool in ("Bash", "Grep") else None
         if text:
+            log("grep-nudge", tool=tool)
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}},
                              ensure_ascii=False))
         sys.exit(0)
-    if tool == "Bash" and not os.environ.get("NAPOLEON_ALLOW_BASH_WRITES"):
+    if tool == "Bash":
         hit = bash_target(inp.get("command", ""))
-        if hit:
-            deny(DENY_BASH.format(path=hit[0], why=hit[1]))
-    if tool in ("Bash", "Grep") and not os.environ.get(ALLOW_GREP):
-        name = bash_symbol_grep(inp.get("command", "")) if tool == "Bash" else tool_symbol_grep(inp)
-        if name and indexed(name):
-            deny(DENY_GREP.format(name=name))
+        if hit and os.environ.get("NAPOLEON_ALLOW_BASH_WRITES"):
+            log("bash-write-allowed", hit[0], tool)
+        elif hit:
+            deny(DENY_BASH.format(path=hit[0], why=hit[1]), "bash-write", hit[0], tool)
+        if OLD_GREP_HATCH in inp.get("command", ""):
+            log("grep-allow-prefix", tool=tool)
+    if tool in ("Bash", "Grep"):
+        found = bash_symbol_grep(inp.get("command", "")) if tool == "Bash" else tool_symbol_grep(inp)
+        if found and indexed(found[0]):
+            name, paths = found
+            body = answer(name, paths, data.get("cwd") or project_dir())
+            deny(DENY_GREP.format(name=name, answer=body), "grep-symbol", name, tool)
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         target = Path(inp.get("file_path", "")).as_posix()
         if target.endswith(STATE_REL):
-            deny(DENY_STATE)
+            deny(DENY_STATE, "state-edit", tool=tool)
         if target.endswith(IMPL_REL):
-            deny(DENY_IMPL)
+            deny(DENY_IMPL, "impl-edit", tool=tool)
     sys.exit(0)
 
 

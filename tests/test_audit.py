@@ -94,6 +94,32 @@ class AuditTest(unittest.TestCase):
         self.assertIn("lib/data/big.dart", d["orphans"])
         self.assertNotIn("lib/main.dart", d["orphans"])
 
+    def test_dart_part_file_is_not_orphan(self):
+        """File `part of` không ai import: thư viện chủ kéo nó vào bằng `part '...'`."""
+        bloc = self.root / "lib/features/login/bloc"
+        (bloc / "login_bloc.dart").write_text(
+            "part 'login_event.dart';\n" + (bloc / "login_bloc.dart").read_text())
+        (bloc / "login_event.dart").write_text("part of 'login_bloc.dart';\nclass LoginEvent {}\n")
+        d = run_json(self.root, "--source", "scan")
+        self.assertNotIn("lib/features/login/bloc/login_event.dart", d["orphans"])
+        self.assertIn("lib/data/big.dart", d["orphans"])
+        make_db_real_schema(self.root / ".codegraph/codegraph.db", FILES, EDGES)
+        d = run_json(self.root)
+        self.assertEqual(d["source"], "codegraph")
+        self.assertNotIn("lib/features/login/bloc/login_event.dart", d["orphans"])
+
+    def test_codegraph_external_ignores_out_of_scope_files(self):
+        """codegraph index cả repo: import của .claude/tools và test không phải dep ngoài của dự án."""
+        make_db_real_schema(self.root / ".codegraph/codegraph.db", FILES, EDGES,
+                            imports_external=[("lib/domain/user.dart", "package:flutter/material.dart"),
+                                              (".claude/tools/state.py", "argparse"),
+                                              ("test/a_test.dart", "package:mocktail/mocktail.dart")])
+        d = run_json(self.root)
+        self.assertEqual(d["source"], "codegraph")
+        self.assertIn("package:flutter", d["external"])
+        self.assertNotIn("argparse", d["external"])
+        self.assertNotIn("package:mocktail", d["external"])
+
     def test_markdown_has_source_line(self):
         r = run(self.root, "--source", "scan")
         self.assertEqual(r.returncode, 0)

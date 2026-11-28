@@ -3,7 +3,7 @@ description: Tìm lỗi/sửa lặp ≥ 2 lần trong journal, verify.md, git lo
 ---
 Dùng skill `writing-conventions` (mục "Từ lỗi lặp").
 
-1. `python3 .claude/tools/state.py show --json` → nhãn trong `features[].verify[].issues` (nguồn chính). Thêm: `docs/napoleon/journal.md`, `docs/napoleon/features/*/verify.md`, `git log --oneline -100` (không có git → bỏ).
+1. `python3 .claude/tools/state.py show --json` → nhãn trong `features[].verify[].issues` (nguồn chính). Thêm: `docs/napoleon/journal.md`, `docs/napoleon/features/*/verify.md`, `git log --oneline -100` (không có git → bỏ), `python3 .claude/tools/guard.py --stats` (hook đã chặn gì, bao nhiêu lần; loại nào tăng đều là thói quen cần chặn từ gốc).
 2. Liệt kê lỗi hoặc sửa lặp ≥ 2 lần. Mỗi dòng: lỗi, số lần, nơi xuất hiện.
 3. Mỗi lỗi → **một** chỗ chặn, theo thứ tự ưu tiên: `rules.json` (có `forbidden-pattern`, `max-function-lines`, `max-params`, `no-sibling-import`) → test trong repo → hook → rule theo path → chữ trong `conventions.md`. Ghi rõ nội dung thay đổi đề xuất.
 4. Hỏi người dùng duyệt từng mục (AskUserQuestion, multiSelect).
