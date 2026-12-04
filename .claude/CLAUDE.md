@@ -16,7 +16,7 @@ Napoleon bổ sung cho superpowers phần **riêng của từng dự án**: ki�
 - **Trạng thái chỉ qua `state.py`.** Không sửa tay `docs/napoleon/state.json` (hook chặn). Không ghi tiến độ vào nơi khác.
 - **Đóng task bằng `state.py task done`.** Lệnh tự chạy `conform.py` + test theo diff; trượt thì task không done. Không tự tuyên bố xong.
 - **Số liệu chỉ qua tool.** `audit.py`, `conform.py`, `report.py`. Không gõ tay con số vào báo cáo. Muốn thêm số → sửa tool.
-- **Không nhảy bước feature.** spec → plan → build → verify → done. verify fail → `state.py verify <tên> fail --issue <nhãn>` rồi về build.
+- **Không nhảy bước feature.** spec → plan → build → verify → done, mỗi lượt một bước; `state.py feature step` chặn nhảy cóc và chặn khi bước hiện tại chưa xong. verify fail → `state.py verify <tên> fail --issue <nhãn>` rồi về build.
 - **Báo xong kèm phần chưa làm.** Cuối mỗi lần báo xong: một hai dòng nêu đã bỏ qua gì, chưa kiểm gì, rủi ro nào. Không có thì ghi "không".
 - **Trả lời tiếng Việt.** Tên file, lệnh, code tiếng Anh.
 

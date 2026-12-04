@@ -11,7 +11,7 @@ argument-hint: [tên feature để chỉ soi spec của nó]
 5. Liệt kê điểm lệch, mỗi dòng: `tài liệu mới: B · harness đang ghi: A · tại <file:dòng>`. Chỉ ghi điểm hai bên **mâu thuẫn** hoặc tài liệu có mà harness chưa có. Không bịa điểm lệch; không có → "không lệch", sang bước 8. File bị xoá mà harness còn trích dẫn → một điểm lệch.
 6. Mỗi điểm lệch **một** câu AskUserQuestion, một câu một lần: (a) Theo tài liệu mới `(Khuyến nghị)` (b) Giữ harness như cũ, ghi lý do (c) Để sau. Không gộp nhiều điểm vào một câu. Không tự chọn hộ.
 7. Áp dụng theo trả lời:
-   - (a) sửa đúng dòng trong `instructions/*.md`, `features.md`, `spec.md`. Kiến trúc/quy ước/ranh giới module đổi → ADR từ `.claude/templates/adr.md`. Feature ở `build`/`verify` bị ảnh hưởng → `python3 .claude/tools/state.py task add <tên> "đồng bộ tài liệu: <việc>"`; ở `spec`/`plan` → thêm dòng vào mục "Câu hỏi đã chốt" của `spec.md`. `brief.md` không sửa.
+   - (a) sửa đúng dòng trong `instructions/*.md`, `features.md`, `spec.md`. Kiến trúc/quy ước/ranh giới module đổi → ADR từ `.claude/templates/adr.md`. Feature ở `build`/`verify` bị ảnh hưởng → `python3 .claude/tools/state.py task add <tên> "đồng bộ tài liệu: <việc>"` (đang ở `verify` → `feature step <tên> build` trước khi làm task); ở `spec`/`plan` → thêm dòng vào mục "Câu hỏi đã chốt" của `spec.md`. `brief.md` không sửa.
    - (b) ADR ngắn ghi lý do giữ, trạng thái "chấp nhận".
    - (c) ghi một dòng vào `docs/napoleon/journal.md`: `sync-docs: để sau — <điểm lệch>`.
 8. `python3 .claude/tools/state.py sources mark`. Có feature trong state → `python3 .claude/tools/state.py session note <feature-liên-quan> "sync-docs: <N> điểm lệch, <tóm tắt quyết định>"`.

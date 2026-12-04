@@ -116,8 +116,9 @@ Verify ba lớp, lớp nào máy làm được thì máy làm:
    **Agent `bug-hunter`** chạy song song — không chấm spec mà săn kịch bản hỏng: cờ "đang bận" nuốt lần gọi thứ hai, hai lớp gặp nhau, mất mạng rồi có lại, xung đột rồi thử lại, stub trên đường chạy thật. Lỗi nặng → test tái hiện rồi mới sửa. Spec có sẵn mục "Kịch bản lần hai" để những chuyện này thành yêu cầu ngay từ đầu.
 3. **Bạn** — những gì máy và verifier không kiểm được (UI trên máy thật, cảm nhận). Mục này **tuỳ chọn**: không chặn `done`, không tool nào đếm hay nhắc; muốn thì tick bằng `state.py human <tên> tick <n>`.
 
-Hai chỗ chặn bằng code, không chặn bằng chữ:
+Ba chỗ chặn bằng code, không chặn bằng chữ:
 
+- `state.py feature step` chỉ cho tiến một bước mỗi lần (lùi thì được) và chỉ khi bước hiện tại đã có sản phẩm: sang `plan` cần `spec.md` có yêu cầu đánh số, sang `build` cần `plan.md` và ít nhất một task, sang `verify` cần mọi task `done`, sang `done` cần lần `state.py verify` gần nhất là `pass`. `task start`/`task done` chỉ chạy ở bước `build`; `state.py verify` chỉ ghi ở bước `verify`.
 - `state.py task done` tự chạy `conform.py` trên file của task và test theo diff; trượt thì task không được đánh done.
 - `state.py feature step <tên> done` đọc `verify.md`: còn ô trống ngoài mục "Người" thì không cho sang `done`.
 
@@ -210,6 +211,7 @@ python3 .claude/tools/state.py task add <feature> "<title>" [--files a,b] [--rou
 python3 .claude/tools/state.py task start <feature> <id>
 python3 .claude/tools/state.py task done <feature> <id> [--skip-tests] [--skip-conform]
 python3 .claude/tools/state.py task block <feature> <id> "<lý do>"
+python3 .claude/tools/state.py task drop <feature> <id> "<lý do>"     # task không còn cần: không tính vào cổng và số liệu
 python3 .claude/tools/state.py verify <feature> pass|fail [--issue <nhãn>] [--note "..."]
 python3 .claude/tools/state.py human <feature> list|tick <n>|tick-all
 python3 .claude/tools/state.py followup add <feature> "<việc>" [--source ADR-012] [--severity vua|nhe] | list [--all] | done <id>

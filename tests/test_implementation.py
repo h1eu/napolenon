@@ -9,6 +9,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / ".claude" / "tools"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from steps import force_step  # noqa: E402
 
 
 def tool(name, root, *args):
@@ -33,6 +35,7 @@ class Base(unittest.TestCase):
                     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
         self.st("init")
         self.st("feature", "add", "login")
+        force_step(self.root, "login", "build")      # báo cáo đọc task; thứ tự bước do test_state kiểm
         write(self.root, "pubspec.yaml", "name: app\n")
         write(self.root, "lib/a.dart", "class A {}\n")
         write(self.root, "test/a_test.dart", "import 'package:app/a.dart';\n")
@@ -90,9 +93,10 @@ class CoreTest(Base):
         self.st("task", "add", "login", "A")
         self.st("task", "add", "login", "B")
         self.st("task", "done", "login", "1", "--skip-tests", "--skip-conform")
+        force_step(self.root, "login", "verify")
         self.st("verify", "login", "fail", "--issue", "nuot-loi")
         self.assertEqual(self.row(self.gen(), "| login |"),
-                         "| login | spec | 1/2 | lần 1 fail (nuot-loi) |")
+                         "| login | verify | 1/2 | lần 1 fail (nuot-loi) |")
 
     def test_task_row_done_blocked_and_routes(self):
         self.st("task", "add", "login", "Form | đăng nhập", "--routes", "/login")
@@ -101,6 +105,14 @@ class CoreTest(Base):
         md = self.gen()
         self.assertIn("| login#1 | Form \\| đăng nhập | todo | /login | — | — | — |", md)
         self.assertIn("| login#2 | Quên mật khẩu | blocked: chờ API reset | — | — | — | — |", md)
+
+    def test_dropped_task_shows_reason_and_leaves_the_count(self):
+        self.st("task", "add", "login", "A")
+        self.st("task", "add", "login", "B")
+        self.st("task", "drop", "login", "2", "spec bỏ yêu cầu 4")
+        md = self.gen()
+        self.assertIn("| login#2 | B | dropped: spec bỏ yêu cầu 4 |", md)
+        self.assertIn("| 0/1 |", self.row(md, "| login |"))
 
     def test_commit_column_lifecycle(self):
         self.commit("state")
@@ -146,6 +158,7 @@ class CoreTest(Base):
     def test_no_git(self):
         tool("state.py", self.bare, "init")
         tool("state.py", self.bare, "feature", "add", "x")
+        force_step(self.bare, "x", "build")
         tool("state.py", self.bare, "task", "add", "x", "A")
         tool("state.py", self.bare, "task", "done", "x", "1", "--skip-tests", "--skip-conform")
         tool("implementation.py", self.bare)
@@ -255,6 +268,7 @@ class EvidenceTest(Base):
     def test_verify_line(self):
         write(self.root, "docs/napoleon/features/login/verify.md",
               "## Máy\n- [x] a\n- [x] b\n## Verifier\n- [ ] c\n## Người\n- [ ] UI\n- [ ] UI2\n")
+        force_step(self.root, "login", "verify")
         self.st("verify", "login", "fail", "--issue", "nuot-loi"); self.st("verify", "login", "pass")
         out = self.gen()
         self.assertIn("login — verify lần 1 fail (nuot-loi), lần 2 pass · máy+verifier 2/3", out)

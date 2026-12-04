@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / ".claude" / "tools"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from steps import force_step  # noqa: E402
 FIX = ROOT / "tests" / "fixtures" / "flutter_mini"
 
 
@@ -24,6 +26,7 @@ class ReportTest(unittest.TestCase):
         tool("state.py", self.root, "init")
         tool("state.py", self.root, "feature", "add", "login")
         tool("state.py", self.root, "feature", "add", "profile")
+        force_step(self.root, "login", "build")      # báo cáo đọc số; thứ tự bước do test_state kiểm
         for t in ("A", "B", "C"):
             tool("state.py", self.root, "task", "add", "login", t)
         for i in ("1", "2", "3"):
@@ -51,6 +54,12 @@ class ReportTest(unittest.TestCase):
         self.assertRegex(html, r'data-stat="features">2<')
         self.assertRegex(html, r'data-stat="tasks-done">3<')
         self.assertRegex(html, r'data-stat="tasks-total">4<')
+
+    def test_dropped_task_counted_apart(self):
+        tool("state.py", self.root, "task", "drop", "profile", "1", "trùng với login")
+        html = self.render()
+        self.assertRegex(html, r'data-stat="tasks-total">3<')
+        self.assertRegex(html, r'data-stat="tasks-dropped">1<')
 
     def test_no_git_repo(self):
         html = self.render()
@@ -91,6 +100,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("ADR-020", html)
 
     def test_verify_rounds_column(self):
+        force_step(self.root, "login", "verify")
         tool("state.py", self.root, "verify", "login", "fail", "--issue", "hardcode")
         tool("state.py", self.root, "verify", "login", "pass")
         m = re.search(r'id="verify".*?</section>', self.render(), re.S)

@@ -130,7 +130,7 @@ def render_features(state):
     steps = Counter(f["step"] for f in feats.values())
     rows = []
     for name, f in feats.items():
-        n = len(f["tasks"]); d = sum(1 for t in f["tasks"] if t["status"] == "done")
+        n = sum(1 for t in f["tasks"] if t["status"] != "dropped"); d = sum(1 for t in f["tasks"] if t["status"] == "done")
         pct = int(d * 100 / n) if n else 0
         rows.append(f"<tr><td>{esc(name)}</td><td><span class='badge'>{esc(f['step'])}</span></td>"
                     f"<td>{d}/{n}</td><td style='width:40%'><div class='bar'><i style='width:{pct}%'></i></div></td></tr>")
@@ -143,9 +143,10 @@ def render_tasks(state):
     if not state:
         return f'<p class="muted">{NO_DATA}</p>'
     c = Counter(t["status"] for f in state["features"].values() for t in f["tasks"])
-    total = sum(c.values())
+    total = sum(c.values()) - c.get("dropped", 0)
     return (stat("tasks-total", "task", total) + stat("tasks-done", "done", c.get("done", 0))
-            + stat("tasks-progress", "đang làm", c.get("in_progress", 0)) + stat("tasks-blocked", "blocked", c.get("blocked", 0)))
+            + stat("tasks-progress", "đang làm", c.get("in_progress", 0)) + stat("tasks-blocked", "blocked", c.get("blocked", 0))
+            + stat("tasks-dropped", "đã bỏ", c.get("dropped", 0)))
 
 
 def render_commits(log, state):

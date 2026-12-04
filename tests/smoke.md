@@ -29,7 +29,7 @@ Trả lời nhanh, chọn khuyến nghị. Kỳ vọng:
 Kỳ vọng: `.claude/rules/*.md` (≥ 2, có `paths:`), `.claude/skills/project-new-feature/SKILL.md`, frontmatter ở dòng 1, dòng đầu thân `<!-- napoleon:generated -->`. Không sinh agent nếu không có lý do; nếu có, frontmatter ghi lý do.
 
 ## 5. `/feature todo-list`
-Chạy lần lượt 5 lần (mỗi lần một bước). Kỳ vọng:
+Chạy lần lượt 5 lần (mỗi lần một bước). Thử `state.py feature step todo-list verify` ngay sau khi tạo → bị chặn, in bước kế là `plan`. Kỳ vọng:
 - spec: hỏi ≤ 3 câu, `features/todo-list/spec.md` có "Yêu cầu" đánh số.
 - plan: `codegraph status` được gọi; `plan.md` có task kèm file và test; `state.py show` thấy task `todo`.
 - build: sửa file bằng Write/Edit → hook in output `dart format`/`dart analyze`; thử `cat > lib/x.dart <<EOF` → bị `guard.py` chặn; `state.py task done` in dòng `conform:` và `test:` rồi mới chuyển `done`; thử task có lỗi conform → task **không** chuyển `done`.

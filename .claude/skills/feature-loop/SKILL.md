@@ -22,6 +22,15 @@ python3 .claude/tools/state.py feature step <tên> <bước>
 | **verify** | build xong | Theo skill `verifying`: máy (toàn bộ test, không theo diff) → verifier + bug-hunter song song → người. `state.py verify <tên> pass\|fail --issue <nhãn>`. Ghi `verify.md`. | `verification-before-completion` | mọi mục Máy và Verifier `[x]`; mục Người đã liệt kê |
 | **done** | verify đạt | `codegraph sync`. `feature step <tên> done` (cổng kiểm `verify.md`). Việc ADR hẹn lại → `followup add`. `session note`. Commit. Gợi ý `/report` và phiên mới cho feature kế. | `finishing-a-development-branch` nếu có branch | — |
 
+## Chuyển bước: cổng chạy bằng code
+Mỗi lượt làm đúng một bước, xong thì dừng chờ người dùng. `state.py feature step` chỉ cho tiến một bước và in ra còn thiếu gì:
+- → plan: `spec.md` có yêu cầu đánh số dưới `## Yêu cầu` (dòng `<…>` của template không tính).
+- → build: có `plan.md` và ít nhất một task.
+- → verify: mọi task `done`. Task không còn cần → hỏi người dùng, được đồng ý thì `state.py task drop <tên> <id> "<ai quyết, vì sao>"`; không tự bỏ, không dùng `task done --skip-*` thay cho bỏ. Task đã bỏ `task start` lại được.
+- → done: mọi task `done`, lần `state.py verify` gần nhất là `pass`, `verify.md` hết ô trống ngoài mục Người. Kết quả `pass` ghi trước khi lùi về build không tính: quay lại verify thì verify lại.
+- Feature đã `done` không nhận `task add`; cần làm thêm → `feature step <tên> build` trước.
+- `task start`/`task done` chỉ chạy ở bước build; `state.py verify` chỉ ghi ở bước verify. Lùi bước thì luôn được.
+
 ## Đóng task: cổng chạy bằng code
 ```bash
 python3 .claude/tools/state.py task done <feature> <id>
@@ -52,5 +61,6 @@ python3 .claude/tools/state.py session note <tên> "dừng ở task N, còn X"
 
 ## Cấm
 - Không viết code ở spec/plan.
+- Không đặt hai bước trong một lệnh, không sang bước kế khi người dùng chưa duyệt bước này.
 - Không đánh task `done` bằng cách sửa state.json tay (hook chặn) hoặc bằng `--skip-*` không có người duyệt.
 - Không chạy toàn bộ test sau mỗi task; đó là việc của bước verify.
