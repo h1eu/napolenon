@@ -823,5 +823,80 @@ class NoCommitTest(unittest.TestCase):
             self.assertEqual(t["base"], "")
 
 
+class TaskFieldsTest(unittest.TestCase):
+    """Task khai file mới, yêu cầu nhận, symbol sẽ sửa: dữ liệu cho plancheck.py."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        run(self.root, "init")
+        run(self.root, "feature", "add", "login")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def task(self, tid=1):
+        return next(t for t in state_of(self.root)["features"]["login"]["tasks"] if t["id"] == tid)
+
+    def test_add_stores_new_reqs_symbols(self):
+        r = run(self.root, "task", "add", "login", "a", "--files", "./lib/a.dart, lib/b.dart",
+                "--new", "lib/c.dart", "--reqs", "3,1,3", "--symbols", "LoginCubit, AuthRepo")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        t = self.task()
+        self.assertEqual(t["files"], ["lib/a.dart", "lib/b.dart", "lib/c.dart"])   # --new nằm trong files
+        self.assertEqual(t["new"], ["lib/c.dart"])
+        self.assertEqual(t["reqs"], [1, 3])
+        self.assertEqual(t["symbols"], ["LoginCubit", "AuthRepo"])
+        self.assertEqual(t["gate_fail"], {"kinds": [], "n": 0})
+
+    def test_bad_reqs_is_one_line_and_changes_nothing(self):
+        for bad in ("1,a", "0", "-2", "1.5"):
+            r = run(self.root, "task", "add", "login", "a", f"--reqs={bad}")
+            self.assertEqual(r.returncode, 1, bad)
+            self.assertEqual(len(r.stderr.strip().splitlines()), 1, bad)
+            self.assertIn("--reqs", r.stderr)
+        self.assertEqual(state_of(self.root)["features"]["login"]["tasks"], [])
+
+    def test_empty_parts_in_reqs_are_ignored(self):
+        run(self.root, "task", "add", "login", "a", "--reqs", "1,,2,")
+        self.assertEqual(self.task()["reqs"], [1, 2])
+
+    def test_set_replaces_only_given_fields(self):
+        run(self.root, "task", "add", "login", "a", "--files", "lib/a.dart", "--reqs", "1")
+        r = run(self.root, "task", "set", "login", "1", "--reqs", "2,4", "--new", "lib/n.dart")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        t = self.task()
+        self.assertEqual(t["reqs"], [2, 4])
+        self.assertEqual(t["new"], ["lib/n.dart"])
+        self.assertEqual(t["files"], ["lib/a.dart", "lib/n.dart"])
+
+    def test_set_files_keeps_new_inside_files(self):
+        run(self.root, "task", "add", "login", "a", "--new", "lib/n.dart")
+        run(self.root, "task", "set", "login", "1", "--files", "lib/a.dart")
+        self.assertEqual(self.task()["files"], ["lib/a.dart", "lib/n.dart"])
+
+    def test_set_without_flags_fails(self):
+        run(self.root, "task", "add", "login", "a")
+        r = run(self.root, "task", "set", "login", "1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ít nhất một cờ", r.stderr)
+
+    def test_set_refused_on_done_feature(self):
+        run(self.root, "task", "add", "login", "a")
+        force_step(self.root, "login", "done")
+        self.assertEqual(run(self.root, "task", "set", "login", "1", "--reqs", "1").returncode, 1)
+
+    def test_old_state_gets_empty_defaults(self):
+        run(self.root, "task", "add", "login", "a")
+        p = self.root / "docs/napoleon/state.json"
+        s = json.loads(p.read_text())
+        for k in ("new", "reqs", "symbols", "gate_fail"):
+            del s["features"]["login"]["tasks"][0][k]
+        p.write_text(json.dumps(s))
+        run(self.root, "task", "set", "login", "1", "--reqs", "1")
+        t = self.task()
+        self.assertEqual((t["new"], t["symbols"], t["gate_fail"]), ([], [], {"kinds": [], "n": 0}))
+
+
 if __name__ == "__main__":
     unittest.main()

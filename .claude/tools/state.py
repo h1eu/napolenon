@@ -4,7 +4,9 @@
   state.py [--root DIR] init
   state.py [--root DIR] show [--brief] [--json]
   state.py [--root DIR] feature add <tên> | step <tên> <bước> | show <tên>
-  state.py [--root DIR] task add <feature> "<title>" [--files a,b] [--routes /a,/b] | start <feature> <id>
+  state.py [--root DIR] task add <feature> "<title>" [--files a,b] [--new c] [--reqs 1,3] [--symbols X,Y] [--routes /a,/b]
+  state.py [--root DIR] task set <feature> <id> [--files] [--new] [--reqs] [--symbols]   # thay nguyên danh sách của cờ có mặt
+  state.py [--root DIR] task start <feature> <id>
   state.py [--root DIR] task done <feature> <id> [--skip-tests] [--skip-conform] [--timeout S]
   state.py [--root DIR] task block <feature> <id> "<lý do>"
   state.py [--root DIR] task drop <feature> <id> "<lý do>"      # task không còn cần; không tính vào cổng, start lại được
@@ -99,6 +101,10 @@ def migrate(state):
             t.setdefault("changed", [])
             t.setdefault("test", {})
             t.setdefault("spans", [])
+            t.setdefault("new", [])
+            t.setdefault("reqs", [])
+            t.setdefault("symbols", [])
+            t.setdefault("gate_fail", no_gate_fail())
     state["version"] = VERSION
     return state
 
@@ -199,6 +205,46 @@ def get_task(feature, task_id):
         if t["id"] == task_id:
             return t
     die(f"không có task id {task_id}")
+
+
+def split_csv(text):
+    return [x.strip() for x in (text or "").split(",") if x.strip()]
+
+
+def norm_paths(text):
+    """Một file một cách viết: `./lib/a.dart` và `lib\\a.dart` không thành hai file khác nhau."""
+    out = []
+    for p in split_csv(text):
+        p = p.replace("\\", "/")
+        while p.startswith("./"):
+            p = p[2:]
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
+def parse_ints(text, flag):
+    parts = split_csv(text)
+    if not all(x.isascii() and x.isdigit() and int(x) > 0 for x in parts):
+        die(f"{flag} phải là các số nguyên dương ngăn bằng dấu phẩy, vd 1,3")
+    return sorted({int(x) for x in parts})
+
+
+def no_gate_fail():
+    return {"kinds": [], "n": 0}
+
+
+def set_plan_fields(task, a):
+    """Cờ có mặt thì thay nguyên danh sách; file khai --new luôn nằm trong files."""
+    if a.reqs is not None:
+        task["reqs"] = parse_ints(a.reqs, "--reqs")
+    if a.files is not None:
+        task["files"] = norm_paths(a.files)
+    if a.new is not None:
+        task["new"] = norm_paths(a.new)
+    if a.symbols is not None:
+        task["symbols"] = split_csv(a.symbols)
+    task["files"] += [p for p in task["new"] if p not in task["files"]]
 
 
 # ---- cổng ----
@@ -491,11 +537,21 @@ def cmd_task(root, a):
         if f["step"] == "done":
             die(f"'{a.feature}' đã done, task thêm vào sẽ không ai thấy\n→ state.py feature step {a.feature} build rồi task add")
         tid = max([t["id"] for t in f["tasks"]], default=0) + 1
-        files = [x.strip() for x in (a.files or "").split(",") if x.strip()]
-        routes = [x.strip() for x in (a.routes or "").split(",") if x.strip()]
-        f["tasks"].append({"id": tid, "title": a.title, "status": "todo", "files": files, "blocker": "",
-                           "commit": "", "checks": {}, "routes": routes, "base": "", "changed": [], "test": {}, "spans": []})
+        t = {"id": tid, "title": a.title, "status": "todo", "files": [], "blocker": "",
+             "commit": "", "checks": {}, "routes": split_csv(a.routes), "base": "", "changed": [], "test": {},
+             "spans": [], "new": [], "reqs": [], "symbols": [], "gate_fail": no_gate_fail()}
+        set_plan_fields(t, a)
+        f["tasks"].append(t)
         print(tid)
+        save_state(root, state)
+        return
+    if a.action == "set":
+        if f["step"] == "done":
+            die(f"'{a.feature}' đã done\n→ state.py feature step {a.feature} build rồi task set")
+        if all(v is None for v in (a.files, a.new, a.reqs, a.symbols)):
+            die("task set cần ít nhất một cờ: --files, --new, --reqs, --symbols")
+        set_plan_fields(get_task(f, a.id), a)
+        f["updated"] = now()
         save_state(root, state)
         return
     if a.action in ("start", "done") and f["step"] != "build":
@@ -702,7 +758,13 @@ def main(argv=None):
     x = fe.add_parser("show"); x.add_argument("name")
 
     ta = sub.add_parser("task").add_subparsers(dest="action", required=True)
-    x = ta.add_parser("add"); x.add_argument("feature"); x.add_argument("title"); x.add_argument("--files"); x.add_argument("--routes")
+    x = ta.add_parser("add"); x.add_argument("feature"); x.add_argument("title"); x.add_argument("--routes")
+    y = ta.add_parser("set"); y.add_argument("feature"); y.add_argument("id", type=int)
+    for sp in (x, y):
+        sp.add_argument("--files", help="file task đụng tới, ngăn bằng dấu phẩy")
+        sp.add_argument("--new", help="file task sẽ tạo (chưa tồn tại)")
+        sp.add_argument("--reqs", help="số yêu cầu trong spec.md mà task nhận, vd 1,3")
+        sp.add_argument("--symbols", help="symbol đã có mà task sẽ sửa; plancheck.py tra trong index codegraph")
     x = ta.add_parser("start"); x.add_argument("feature"); x.add_argument("id", type=int)
     x = ta.add_parser("done"); x.add_argument("feature"); x.add_argument("id", type=int)
     x.add_argument("--skip-tests", action="store_true"); x.add_argument("--skip-conform", action="store_true")
