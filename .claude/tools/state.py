@@ -389,7 +389,10 @@ def brief_lines(state):
     if open_fu:
         lines.append(f"followup chờ: {len(open_fu)} — state.py followup list")
     if not lines:
-        lines.append("chưa có feature nào")
+        done = sum(1 for n in state["features"] if n != QUICK)
+        quick = sum(1 for t in state["features"].get(QUICK, {}).get("tasks", []) if t["status"] == "done")
+        s = f"không feature nào đang dở, {done} feature đã done" if done else "chưa có feature nào"
+        lines.append(s + (f"; {quick} việc nhỏ (/quick) đã xong" if quick else ""))
     return lines[:5]
 
 

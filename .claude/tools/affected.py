@@ -111,6 +111,11 @@ def plan(root, base, files_arg, max_ratio):
 
     files, rev = dependents(root)
     known = set(files)
+    # .claude/, build/… nằm ngoài đồ thị: đó là harness hoặc file sinh, test của app không import chúng
+    outside = audit.SKIP_DIRS - KEEP_DIRS
+    changed = [c for c in changed if not outside & set(Path(c).parts[:-1])]
+    if not changed:
+        return {"mode": "some", "tests": [], "reason": "chỉ đổi file ngoài code app (.claude/, build/…)", "command": ""}
     unknown = [c for c in changed if c not in known and Path(c).suffix in audit.LANG_BY_EXT]
     if unknown:
         return whole(f"{unknown[0]} chưa có trong đồ thị import (file mới hoặc ngoài phạm vi)")

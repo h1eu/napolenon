@@ -1021,6 +1021,17 @@ class QuickTest(unittest.TestCase):
         self.assertNotIn("việc đang dở", out)                            # việc nhỏ đã xong không dồn lại trong /where
         self.assertIn("1 việc nhỏ đã xong", out)
 
+    def test_brief_counts_finished_quick_and_done_features(self):
+        run(self.root, "quick", "a")
+        run(self.root, "task", "done", "_quick", "1", "--skip-tests", "--skip-conform")
+        out = run(self.root, "show", "--brief").stdout
+        self.assertIn("1 việc nhỏ (/quick) đã xong", out)
+        run(self.root, "feature", "add", "login")
+        force_step(self.root, "login", "done")
+        out = run(self.root, "show", "--brief").stdout
+        self.assertNotIn("chưa có feature nào", out)                      # login đã done, không phải chưa có
+        self.assertIn("1 feature đã done", out)
+
     def test_reports_survive_quick_tasks(self):
         run(self.root, "quick", "a", "--files", "lib/a.dart")
         for tool in ("implementation.py", "report.py", "usage.py"):

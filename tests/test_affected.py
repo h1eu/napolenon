@@ -86,6 +86,15 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(d["mode"], "all")
         self.assertIn("chưa có trong đồ thị", d["reason"])
 
+    def test_harness_files_are_not_app_code(self):
+        # vừa cài napoleon, chưa commit: .claude/tools/*.py không phải code app, không được đẩy sang chạy toàn bộ
+        d = self.run_tool("--files", ".claude/tools/affected.py,lib/features/b/b.dart")
+        self.assertEqual(d["mode"], "some")
+        self.assertEqual(d["tests"], ["test/b_test.dart"])
+        d = self.run_tool("--files", ".claude/tools/affected.py")
+        self.assertEqual((d["mode"], d["tests"]), ("some", []))
+        self.assertIn("ngoài code app", d["reason"])
+
     def test_non_source_change_has_no_tests(self):
         d = self.run_tool("--files", "README.md")
         self.assertEqual(d["mode"], "some")
