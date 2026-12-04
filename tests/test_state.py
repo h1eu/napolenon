@@ -917,5 +917,76 @@ class TaskFieldsTest(unittest.TestCase):
         self.assertEqual((t["new"], t["symbols"], t["gate_fail"]), ([], [], {"kinds": [], "n": 0}))
 
 
+class StopSignalTest(unittest.TestCase):
+    """Vòng auto dừng theo dòng DỪNG của tool, không tự đếm."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        run(self.root, "init")
+        add_at_build(self.root, "login")
+        # rules.json hỏng thì conform thoát 2 và cổng coi là bỏ qua; cần một vi phạm thật để cổng trượt
+        write(self.root, ".claude/instructions/rules.json", json.dumps({"rules": [
+            {"id": "color", "type": "forbidden-pattern", "in": "lib/**", "regex": r"Color\(0x", "message": "màu từ theme"}]}))
+        write(self.root, "lib/a.dart", "final c = Color(0xFF000000);\n")
+        run(self.root, "task", "add", "login", "a", "--files", "lib/a.dart")
+        run(self.root, "task", "start", "login", "1")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def fail_done(self):
+        r = run(self.root, "task", "done", "login", "1", "--skip-tests")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        return r.stderr
+
+    def gate_fail(self):
+        return state_of(self.root)["features"]["login"]["tasks"][0]["gate_fail"]
+
+    def test_third_same_failure_says_stop(self):
+        self.assertNotIn("DỪNG", self.fail_done())
+        self.assertNotIn("DỪNG", self.fail_done())
+        err = self.fail_done()
+        self.assertIn("DỪNG: task #1 trượt cổng 3 lần liên tiếp (conform)", err)
+        self.assertIn("state.py task block login 1", err)
+        self.assertEqual(self.gate_fail(), {"kinds": ["conform"], "n": 3})
+
+    def test_restart_resets_counter(self):
+        self.fail_done()
+        self.fail_done()
+        run(self.root, "task", "start", "login", "1")
+        self.assertEqual(self.gate_fail(), {"kinds": [], "n": 0})
+        self.assertNotIn("DỪNG", self.fail_done())
+
+    def test_success_resets_counter(self):
+        self.fail_done()
+        self.assertEqual(run(self.root, "task", "done", "login", "1", "--skip-tests", "--skip-conform").returncode, 0)
+        self.assertEqual(self.gate_fail(), {"kinds": [], "n": 0})
+
+    def test_different_failure_kind_restarts_the_count(self):
+        self.fail_done()
+        self.fail_done()
+        write(self.root, ".claude/instructions/toolchain.json", json.dumps({"test": "false"}))
+        r = run(self.root, "task", "done", "login", "1", "--skip-conform")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)    # hết lỗi conform, giờ trượt test: đang tiến
+        self.assertNotIn("DỪNG", r.stderr)
+        self.assertEqual(self.gate_fail(), {"kinds": ["test"], "n": 1})
+
+    def test_third_verify_fail_says_stop(self):
+        force_step(self.root, "login", "verify")
+        outs = [run(self.root, "verify", "login", "fail", "--issue", "lech-spec").stdout for _ in range(3)]
+        self.assertIn("về bước build", outs[0])
+        self.assertNotIn("DỪNG", outs[1])
+        self.assertIn("DỪNG: verify fail 3 lần liên tiếp", outs[2])
+        self.assertNotIn("về bước build", outs[2])
+
+    def test_pass_breaks_the_streak(self):
+        force_step(self.root, "login", "verify")
+        for result in ("fail", "fail", "pass", "fail"):
+            out = run(self.root, "verify", "login", result).stdout
+        self.assertNotIn("DỪNG", out)
+        self.assertIn("về bước build", out)
+
+
 if __name__ == "__main__":
     unittest.main()

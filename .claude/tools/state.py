@@ -25,6 +25,7 @@ Cổng bằng code (không qua được bằng lời):
   task start/done → chỉ ở bước build.   verify pass|fail → chỉ ở bước verify.
   task done   → conform.py trên file của task + test theo diff (affected.py). Trượt → không đánh done.
   task done   → conform không chạy được hoặc quá giờ cũng là trượt.
+  DỪNG:       → task trượt cổng 3 lần liên tiếp cùng loại lỗi, hoặc verify fail 3 lần liên tiếp: dừng, hỏi người dùng.
   feature step <tên> done → verify.md phải hết ô trống ngoài mục "## Người"; mục Người tuỳ chọn, không chặn, không đếm.
   verify --issue → chỉ nhận nhãn trong ISSUE_TAGS + toolchain.json "issue_tags".
   followup add → tối đa FOLLOWUP_MAX (toolchain.json "followup_max") followup mở mỗi feature; lỗi nặng không hẹn lại;
@@ -60,7 +61,9 @@ TOOLCHAIN_REL = Path(".claude/instructions/toolchain.json")
 ISSUE_TAGS = ("hardcode", "ham-dai", "nhieu-tham-so", "thieu-test", "lech-spec", "lech-design", "chua-tra-doc",
               "trung-code", "hoi-quy", "co-khong-danh-tinh", "nuot-loi", "ban-sao-state", "giat")
 SEVERITY = {"vua": "vừa", "nhe": "nhẹ"}        # "nang" không hẹn lại được: phải sửa trong vòng verify
-FOLLOWUP_MAX = 5                               # followup mở tối đa mỗi feature; toolchain.json → "followup_max"
+TASK_STOP_AT = 3                               # task trượt cổng cùng loại lỗi chừng này lần liên tiếp → in DỪNG
+VERIFY_STOP_AT = 3                             # verify fail chừng này lần liên tiếp → in DỪNG
+FOLLOWUP_MAX = 5                              # followup mở tối đa mỗi feature; toolchain.json → "followup_max"
 
 
 def now():
@@ -602,9 +605,15 @@ def cmd_task(root, a):
         t["checks"], t["test"] = checks, detail
         t["changed"] = merge_changed(t["changed"], changed) if t["commit"] else changed
         if failed:
+            kinds = sorted(x.split(":", 1)[0] for x in failed)
+            # đổi loại lỗi là đang tiến; cùng loại lặp lại là kẹt
+            n = t["gate_fail"]["n"] + 1 if t["gate_fail"]["kinds"] == kinds else 1
+            t["gate_fail"] = {"kinds": kinds, "n": n}
             save_state(root, state)            # giữ kết quả kiểm để phiên sau đọc được
-            die("task chưa done — sửa rồi chạy lại:\n- " + "\n- ".join(failed))
-        t["status"], t["blocker"], t["dropped"] = "done", "", ""
+            stop = (f"\nDỪNG: task #{t['id']} trượt cổng {n} lần liên tiếp ({', '.join(kinds)}) → "
+                    f"state.py task block {a.feature} {t['id']} \"<lý do>\" rồi hỏi người dùng") if n >= TASK_STOP_AT else ""
+            die("task chưa done — sửa rồi chạy lại:\n- " + "\n- ".join(failed) + stop)
+        t["status"], t["blocker"], t["dropped"], t["gate_fail"] = "done", "", "", no_gate_fail()
         t["commit"] = git_head(root)
         close_span(t)
     else:
@@ -613,7 +622,7 @@ def cmd_task(root, a):
             # mở lại task đã done: mốc mới, để diff và (+n) không ôm việc của các task đóng sau nó
             if not t["base"] or t["status"] == "done":
                 t["base"] = git_head(root)
-            t["status"], t["blocker"], t["dropped"] = "in_progress", "", ""
+            t["status"], t["blocker"], t["dropped"], t["gate_fail"] = "in_progress", "", "", no_gate_fail()
             if not (t["spans"] and not t["spans"][-1][1]):
                 # task khác bỏ dở mà quãng còn mở sẽ ôm token của task này
                 for other in (x for ft in state["features"].values() for x in ft["tasks"]):
@@ -656,7 +665,15 @@ def cmd_verify(root, a):
     save_state(root, state)
     print(f"verify lần {rounds}: {a.result}" + (f" — {', '.join(sorted(set(a.issue or [])))}" if a.issue else ""))
     if a.result == "fail":
-        print(f"→ về bước build: state.py feature step {a.feature} build")
+        streak = 0
+        for r in reversed(f["verify"]):
+            if r["result"] != "fail":
+                break
+            streak += 1
+        if streak >= VERIFY_STOP_AT:
+            print(f"DỪNG: verify fail {streak} lần liên tiếp → hỏi người dùng trước khi sửa tiếp")
+        else:
+            print(f"→ về bước build: state.py feature step {a.feature} build")
     for tag, n in repeated_issues(state):
         if tag in (a.issue or []):
             print(f"lỗi '{tag}' đã gặp ở {n} feature → /retro để chặn bằng máy")
