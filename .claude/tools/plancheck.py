@@ -40,7 +40,8 @@ def file_violations(root, task):
             # task đã bắt đầu thì file có thể do chính nó tạo: lùi về plan rồi tiến lại không được kẹt ở đây
             if task["status"] == "todo" and (Path(root) / rel).exists():
                 out.append(f"task #{tid}: --new {rel} đã tồn tại (sửa file có sẵn thì bỏ khỏi --new)")
-        elif not (Path(root) / rel).exists():
+        # task đã chạy có thể đã xoá file nó khai (gỡ code cũ): chỉ đòi file có thật khi task chưa bắt đầu
+        elif task["status"] == "todo" and not (Path(root) / rel).exists():
             out.append(f"task #{tid}: file không tồn tại: {rel} (file sẽ tạo → khai --new)")
     return out
 

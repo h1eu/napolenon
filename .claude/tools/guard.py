@@ -200,6 +200,12 @@ def bash_target(command):
     return first_write(shell, SCRIPT_WRITERS)
 
 
+def piped_task_done(command):
+    """Pipe sau `state.py task done` ở phần lệnh; chuỗi trong nháy và thân heredoc là dữ liệu, không tính."""
+    shell, _ = split_heredocs(command)
+    return TASK_DONE_PIPE.search(QUOTED.sub(" ", shell))
+
+
 def nudge(command):
     """Câu nhắc codegraph, hoặc None. Chỉ xét đúng đoạn lệnh grep, bỏ qua script có heredoc."""
     if "<<" in command:
@@ -450,7 +456,7 @@ def main():
             log("bash-write-allowed", hit[0], tool)
         elif hit:
             deny(DENY_BASH.format(path=hit[0], why=hit[1]), "bash-write", hit[0], tool)
-        if TASK_DONE_PIPE.search(inp.get("command", "")):
+        if piped_task_done(inp.get("command", "")):
             deny(DENY_TASK_PIPE, "task-done-pipe", tool=tool)
         if OLD_GREP_HATCH in inp.get("command", ""):
             log("grep-allow-prefix", tool=tool)

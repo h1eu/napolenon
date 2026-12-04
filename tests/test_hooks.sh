@@ -103,13 +103,18 @@ OUT=$(pre Bash "$(json_cmd "$(printf 'python3 - lib/a.dart <<PY\nimport sys\npri
 
 echo "test_guard_blocks_piped_task_done"
 for CMD in "python3 .claude/tools/state.py task done login 1 | tail -5 && git commit -am x" \
-           "python3 .claude/tools/state.py task done _quick 3 2>&1 | head"; do
+           "python3 .claude/tools/state.py task done _quick 3 2>&1 | head" \
+           "python3 .claude/tools/state.py task done login 1 --timeout 60 | grep 'pass' && git commit -m 'x'" \
+           "python3 .claude/tools/state.py task done login 1 || true"; do
   OUT=$(pre Bash "$(json_cmd "$CMD")")
   [ "$(echo "$OUT" | decision)" = "deny" ] || fail "không chặn pipe task done: $CMD → $OUT"
 done
 for CMD in "python3 .claude/tools/state.py task done login 1 && git commit -am x" \
            "python3 .claude/tools/state.py task done login 1; git log | head -3" \
-           "python3 .claude/tools/state.py task list login | tail"; do
+           "python3 .claude/tools/state.py task list login | tail" \
+           "echo 'python3 .claude/tools/state.py task done login 1 | tail' >> notes.txt" \
+           "git commit -m \"docs: cấm state.py task done | tail\"" \
+           "$(printf 'cat > /tmp/x.md <<EOF\nstate.py task done login 1 | tail\nEOF')"; do
   OUT=$(pre Bash "$(json_cmd "$CMD")")
   [ "$(echo "$OUT" | decision)" = "allow" ] || fail "chặn nhầm: $CMD → $OUT"
 done

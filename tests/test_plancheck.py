@@ -164,6 +164,20 @@ class PlanCheckTest(unittest.TestCase):
         r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    def test_file_removed_by_a_started_task_is_not_missing(self):
+        """Task gỡ code cũ khai file nó xoá; sau khi task chạy, file vắng không phải lỗi plan."""
+        self.put("lib/old.dart", "class Old {}\n")
+        self.add("--files", "lib/a.dart,lib/old.dart", "--reqs", "1,2,3")
+        self.add("--files", "lib/ghost.dart", "--reqs", "1")
+        (self.root / "lib/old.dart").unlink()
+        out = self.check().stdout
+        self.assertIn("task #1: file không tồn tại: lib/old.dart", out)        # còn todo: vẫn báo
+        force_step(self.root, "login", "build")
+        sh(STATE, self.root, "task", "start", "login", "1")
+        out = self.check().stdout
+        self.assertNotIn("lib/old.dart", out)
+        self.assertIn("task #2: file không tồn tại: lib/ghost.dart", out)
+
     def test_number_reused_across_sections_is_a_violation(self):
         """Kịch bản lần hai đánh số lại từ 1 thì trộn vào Yêu cầu và không ai kiểm nó có task nhận."""
         self.put("docs/napoleon/features/login/spec.md",

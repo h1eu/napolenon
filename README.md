@@ -244,7 +244,7 @@ Các cổng chuyển bước và cổng `verify pass` mô tả ở [Vòng đời
 python3 .claude/tools/plancheck.py <feature>
 ```
 
-Plan có khớp spec, đĩa và index không; cổng sang build của `state.py` gọi tool này. Trên task chưa bỏ: task nào cũng khai `--files`; file trong `--files` có thật, trừ file khai `--new` (file `--new` thì chưa được có); mọi số yêu cầu ở mục "Yêu cầu" và "Kịch bản lần hai" có task nhận qua `--reqs`, không số nào dùng ở cả hai mục; symbol ở `--symbols` có trong index codegraph (không đọc được index thì bỏ qua phần này). Exit 1 khi có vi phạm.
+Plan có khớp spec, đĩa và index không; cổng sang build của `state.py` gọi tool này. Trên task chưa bỏ: task nào cũng khai `--files`; file trong `--files` có thật, trừ file khai `--new` (file `--new` thì chưa được có) — chỉ xét với task chưa bắt đầu, vì task đã chạy có thể đã xoá file nó khai; mọi số yêu cầu ở mục "Yêu cầu" và "Kịch bản lần hai" có task nhận qua `--reqs`, không số nào dùng ở cả hai mục; symbol ở `--symbols` có trong index codegraph (không đọc được index thì bỏ qua phần này). Exit 1 khi có vi phạm.
 
 ### `conform.py`
 
