@@ -423,21 +423,30 @@ def sync_human(root, state, name):
     return items
 
 
-def spec_requirements(root, name):
-    """Số yêu cầu đánh số đã viết thật dưới `## Yêu cầu` (dòng placeholder `<…>` của template không tính)."""
+def requirement_ids(root, name, headings=("Yêu cầu",)):
+    """Số của các yêu cầu đã viết thật dưới những mục `## <heading>`, theo thứ tự gặp; None khi chưa có spec.md.
+
+    Dòng placeholder `<…>` của template không tính. Nhận cả `4. …` lẫn `- 4. …` (mục "Kịch bản lần hai" là danh sách).
+    """
     p = Path(root) / FEATURES_REL / name / "spec.md"
     if not p.is_file():
         return None
-    count, inside = 0, False
+    ids, inside = [], False
+    wanted = "|".join(re.escape(h) for h in headings)
     text = unicodedata.normalize("NFC", p.read_text(encoding="utf-8-sig", errors="replace"))
     for line in text.splitlines():
         if re.match(r"##\s", line):
-            inside = bool(re.match(r"##\s+(\d+\.\s*)?Yêu cầu", line))
+            inside = bool(re.match(rf"##\s+(\d+\.\s*)?({wanted})", line))
             continue
-        m = re.match(r"^\s*\d+[.)]\s+(\S.*)$", line)
-        if inside and m and not re.fullmatch(r"<[^>]*>", m.group(1).strip()):
-            count += 1
-    return count
+        m = re.match(r"^\s*(?:[-*]\s+)?(\d+)[.)]\s+(\S.*)$", line)
+        if inside and m and not re.fullmatch(r"<[^>]*>", m.group(2).strip()):
+            ids.append(int(m.group(1)))
+    return ids
+
+
+def spec_requirements(root, name):
+    ids = requirement_ids(root, name)
+    return None if ids is None else len(ids)
 
 
 def gate_step(root, name, f, target):
