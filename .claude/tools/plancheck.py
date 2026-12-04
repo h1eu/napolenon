@@ -19,7 +19,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import state  # noqa: E402
 from cgdb import open_db  # noqa: E402
 
-REQ_HEADINGS = ("Yêu cầu", "Kịch bản lần hai")
+REQ_HEADINGS = state.SPEC_REQ_HEADINGS
 
 
 def outside(root, rel):

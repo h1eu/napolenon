@@ -83,10 +83,42 @@ assert_eq "$RC" "0"
 echo "$OUT" | grep -q "install.sh | sh" || fail "không gợi ý lệnh cài codegraph"
 ok
 
+echo "test_update_backs_up_bundle_files_changed_in_the_project"
+T=$(tmp); bash "$INSTALL" "$T" >/dev/null
+echo "# sửa riêng của dự án" >> "$T/.claude/tools/state.py"
+OUT=$(bash "$INSTALL" "$T" --update)
+cmp -s "$T/.claude/tools/state.py" "$ROOT/.claude/tools/state.py" || fail "--update không đè state.py"
+BK=$(find "$T/.claude/.napoleon-backup" -type f 2>/dev/null)
+[ "$(echo "$BK" | grep -c .)" = "1" ] || fail "phải lưu đúng một file khác bộ, được: $BK"
+# đuôi .bak: bản cũ của CLAUDE.md hay SKILL.md mà giữ tên thật thì Claude Code có thể nạp lại nó
+echo "$BK" | grep -q "tools/state.py.bak$" && grep -q "sửa riêng của dự án" "$BK" || fail "bản cũ không được lưu: $BK"
+echo "$OUT" | grep -q "sửa riêng.*state.py" || fail "không báo file dự án sửa riêng đã được lưu: $OUT"
+grep -qxF ".claude/.napoleon-backup/" "$T/.gitignore" || fail ".gitignore thiếu .claude/.napoleon-backup/"
+OUT=$(bash "$INSTALL" "$T" --update)
+echo "$OUT" | grep -q "sửa riêng" && fail "file giống bộ mà vẫn báo lưu: $OUT"
+ok
+
+echo "test_update_does_not_flag_files_only_the_bundle_changed"
+S=$(tmp); cp -R "$ROOT/install.sh" "$ROOT/.claude" "$ROOT/.mcp.json" "$S/"
+T=$(tmp); bash "$S/install.sh" "$T" >/dev/null
+echo "# bộ nâng bản" >> "$S/.claude/tools/state.py"                  # napoleon đổi, dự án không đụng
+OUT=$(bash "$S/install.sh" "$T" --update)
+echo "$OUT" | grep -q "sửa riêng" && fail "bản cũ của bộ bị báo là dự án sửa riêng: $OUT"
+[ -d "$T/.claude/.napoleon-backup" ] && fail "không có gì của dự án mà vẫn tạo backup"
+cmp -s "$S/.claude/tools/state.py" "$T/.claude/tools/state.py" || fail "--update không đưa bản mới vào"
+echo "# dự án sửa" >> "$T/.claude/tools/guard.py"
+echo "# bộ nâng lần nữa" >> "$S/.claude/tools/guard.py"
+OUT=$(bash "$S/install.sh" "$T" --update)
+echo "$OUT" | grep -q "sửa riêng.*guard.py" || fail "dự án sửa guard.py mà không được lưu: $OUT"
+echo "$OUT" | grep -q "state.py" && fail "state.py không ai sửa mà vẫn bị nhắc: $OUT"
+ok
+
 echo "test_update_removes_retired_skill"
 T=$(tmp); mkdir -p "$T/.claude/skills/feature-loop"; echo OLD > "$T/.claude/skills/feature-loop/SKILL.md"
 OUT=$(bash "$INSTALL" "$T" --update)
 [ ! -e "$T/.claude/skills/feature-loop" ] || fail "--update không gỡ skill feature-loop cũ"
+find "$T/.claude/.napoleon-backup" -name "SKILL.md.bak" -exec grep -qx OLD {} \; -print 2>/dev/null | grep -q . \
+  || fail "gỡ skill cũ mà không lưu bản cũ (đuôi .bak)"
 [ -f "$T/.claude/skills/auto/SKILL.md" ] || fail "thiếu skill auto sau khi cài"
 echo "$OUT" | grep -q "đã gỡ: .claude/skills/feature-loop" || fail "không báo đã gỡ skill cũ"
 ok

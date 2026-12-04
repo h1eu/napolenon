@@ -118,9 +118,11 @@ Verify ba lớp, lớp nào máy làm được thì máy làm:
    **Agent `bug-hunter`** chạy song song — không chấm spec mà săn kịch bản hỏng: cờ "đang bận" nuốt lần gọi thứ hai, hai lớp gặp nhau, mất mạng rồi có lại, xung đột rồi thử lại, stub trên đường chạy thật. Lỗi nặng → test tái hiện rồi mới sửa. Spec có sẵn mục "Kịch bản lần hai" để những chuyện này thành yêu cầu ngay từ đầu.
 3. **Bạn** — những gì máy và verifier không kiểm được (UI trên máy thật, cảm nhận). Mục này **tuỳ chọn**: không chặn `done`, không tool nào đếm hay nhắc; muốn thì tick bằng `state.py human <tên> tick <n>`.
 
-Ba chỗ chặn bằng code, không chặn bằng chữ:
+Bốn chỗ chặn bằng code, không chặn bằng chữ:
 
-- `state.py feature step` chỉ cho tiến một bước mỗi lần (lùi thì được) và chỉ khi bước hiện tại đã có sản phẩm: sang `plan` cần `spec.md` có yêu cầu đánh số, sang `build` cần `plan.md`, ít nhất một task và `plancheck.py` đạt (file task khai có thật, mọi yêu cầu trong spec có task nhận, symbol có trong index codegraph), sang `verify` cần mọi task `done`, sang `done` cần lần `state.py verify` gần nhất là `pass`. `task start`/`task done` chỉ chạy ở bước `build`; `state.py verify` chỉ ghi ở bước `verify`.
+- `state.py feature step` chỉ cho tiến một bước mỗi lần (lùi thì được) và chỉ khi bước hiện tại đã có sản phẩm: sang `plan` cần `spec.md` có yêu cầu đánh số và không còn dòng giữ chỗ (`<…>`, `TODO`), sang `build` cần `plan.md`, ít nhất một task và `plancheck.py` đạt (file task khai có thật, mọi yêu cầu trong spec có task nhận, symbol có trong index codegraph), sang `verify` cần mọi task `done` và mọi yêu cầu trong spec vẫn có task (chưa bỏ) nhận, sang `done` cần lần `state.py verify` gần nhất của lượt này là `pass`. `task start`/`done`/`block` chỉ chạy ở bước `build`; `state.py verify` chỉ ghi ở bước `verify`, và đã ghi `fail` thì phải về build rồi mới ghi được `pass`. `task drop` không bỏ được task duy nhất nhận một yêu cầu, và mỗi lần bỏ ghi một dòng vào `journal.md`.
+- Hook `guard.py` chặn Write/Edit file code của dự án khi không có task nào `in_progress` ở một feature đang ở bước build (sau `task start`, hoặc `/quick`). `/quick` bị từ chối khi có feature đang verify.
+- Có git thì `verify pass` còn bị từ chối khi code đổi từ lúc vào verify, hoặc khi lần trước `fail` mà code chưa đổi gì từ đó (fail ghi nhầm: `--override "<ai xác nhận>"`, ghi vào journal). Spec mất yêu cầu so với lúc vào build (xoá, thành chữ giữ chỗ, đánh số lại) thì không sang verify được: đổi yêu cầu phải về plan.
 - `state.py task done` tự chạy `conform.py` trên file của task và test theo diff; trượt thì task không được đánh done.
 - `state.py feature step <tên> done` đọc `verify.md`: còn ô trống ngoài mục "Người" thì không cho sang `done`.
 
@@ -215,7 +217,7 @@ python3 .claude/tools/state.py task start <feature> <id>
 python3 .claude/tools/state.py task done <feature> <id> [--skip-tests] [--skip-conform]
 python3 .claude/tools/state.py task block <feature> <id> "<lý do>"
 python3 .claude/tools/state.py task drop <feature> <id> "<lý do>"     # task không còn cần: không tính vào cổng và số liệu
-python3 .claude/tools/state.py verify <feature> pass|fail [--issue <nhãn>] [--note "..."]
+python3 .claude/tools/state.py verify <feature> pass|fail [--issue <nhãn>] [--note "..."] [--override "<ai xác nhận>"]
 python3 .claude/tools/state.py human <feature> list|tick <n>|tick-all
 python3 .claude/tools/state.py followup add <feature> "<việc>" [--source ADR-012] [--severity vua|nhe] | list [--all] | done <id>
 python3 .claude/tools/state.py session note <feature> "<ghi chú>"
@@ -322,7 +324,7 @@ Trong `.claude/settings.json`. Chỉ `guard.py` chặn; các hook còn lại lu�
 
 | Event | Script | Làm gì |
 |---|---|---|
-| `PreToolUse` (Bash\|Grep\|Write\|Edit…) | `guard.py` | **chặn**: ghi file nguồn bằng Bash (`cat >`, `sed -i`, `tee`, python ghi file), Write/Edit thẳng vào `state.json`, và grep đệ quy đúng một tên symbol có trong index codegraph (lời chặn mang luôn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng xuất hiện; không có lối thoát). Mở lối cho ghi file: `NAPOLEON_ALLOW_BASH_WRITES=1`. Mỗi quyết định ghi một dòng vào `reports/guard.jsonl`; `guard.py --stats [--json]` đếm lại, `/report` có mục "Hook chặn". Chính hook lỗi → cho lệnh qua (không khoá phiên), báo ra stderr và ghi dòng `crash` vào log |
+| `PreToolUse` (Bash\|Grep\|Write\|Edit…) | `guard.py` | **chặn**: ghi file nguồn bằng Bash (`cat >`, `sed -i`, `tee`, python ghi file), Write/Edit thẳng vào `state.json`, Write/Edit file code dự án khi không task nào `in_progress` (mở lối: `NAPOLEON_ALLOW_UNTRACKED_EDITS=1`), và grep đệ quy đúng một tên symbol có trong index codegraph (lời chặn mang luôn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng xuất hiện; không có lối thoát). Mở lối cho ghi file: `NAPOLEON_ALLOW_BASH_WRITES=1`. Mỗi quyết định ghi một dòng vào `reports/guard.jsonl`; `guard.py --stats [--json]` đếm lại, `/report` có mục "Hook chặn". Chính hook lỗi → cho lệnh qua (không khoá phiên), báo ra stderr và ghi dòng `crash` vào log |
 | `PostToolUse` (Bash\|Grep) | `guard.py --post` | các lần grep tên symbol còn lọt cổng → nhắc dùng codegraph. Không chặn |
 | `PostToolUse` (Edit\|Write) | `check.sh` | format rồi analyze file vừa sửa theo `toolchain.json`; output trả về Claude qua `additionalContext`. Không có `toolchain.json` → im lặng |
 | `Stop` | `codegraph-sync.sh` | có file đổi và có codegraph → `codegraph sync` |
@@ -349,7 +351,7 @@ Cập nhật bộ trong dự án:
 ~/napoleon/install.sh /đường/dẫn/dự/án --update
 ```
 
-Đè: commands, skills lõi, agents lõi, tools, templates, `CLAUDE.md`. Không đụng: `settings.json`, `.mcp.json`, `instructions/`, `rules/`, `docs/napoleon/`.
+Đè: commands, skills lõi, agents lõi, tools, templates, `CLAUDE.md`. Không đụng: `settings.json`, `.mcp.json`, `instructions/`, `rules/`, `docs/napoleon/`. File bị đè mà dự án đã sửa riêng được lưu trước vào `.claude/.napoleon-backup/<giờ>/` và in ra tên; gộp lại phần sửa riêng từ đó.
 
 File do `/setup-agents` sinh có dòng `<!-- napoleon:generated -->` ngay sau frontmatter. Chạy lại `/setup-agents` chỉ đè file có dấu này; muốn giữ sửa tay thì xoá dòng đó.
 

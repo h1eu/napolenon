@@ -12,19 +12,25 @@
   state.py [--root DIR] task drop <feature> <id> "<lý do>"      # task không còn cần; không tính vào cổng, start lại được
   state.py [--root DIR] quick "<việc>" [--files a,b] [--new c]   # việc nhỏ không spec/plan: tạo và start task trong '_quick';
                                                                  # đóng bằng task done _quick <id> (cùng cổng)
-  state.py [--root DIR] verify <feature> pass|fail [--issue tag ...] [--note "..."]
+  state.py [--root DIR] verify <feature> pass|fail [--issue tag ...] [--note "..."] [--override "<ai xác nhận>"]
   state.py [--root DIR] human <feature> list | tick <n> | tick-all
   state.py [--root DIR] followup add <feature> "<việc>" [--source ADR-012] [--severity vua|nhe] | list [--all] | done <id>
   state.py [--root DIR] session note <feature> "<ghi chú>"
   state.py [--root DIR] sources mark | show        # mốc đồng bộ docs/sources/ (dùng bởi sources.py)
 
 Cổng bằng code (không qua được bằng lời):
-  feature step → chỉ tiến một bước mỗi lần; lùi thì được. Sang plan: spec.md có yêu cầu đánh số dưới "## Yêu cầu".
-                 Sang build: có plan.md, ít nhất một task, và plancheck.py đạt (file có thật, mọi yêu cầu có task nhận).
-                 Sang verify: mọi task done (task đã drop không tính).
-                 Sang done: mọi task done, lần verify gần nhất (ghi từ lúc vào bước verify lần này) là pass, và cổng verify.md bên dưới.
+  feature step → chỉ tiến một bước mỗi lần; lùi thì được. Sang plan: spec.md có yêu cầu đánh số dưới "## Yêu cầu",
+                 không còn dòng giữ chỗ (<…>, TODO). Sang build: có plan.md, ít nhất một task, và plancheck.py đạt
+                 (file có thật, mọi yêu cầu có task nhận). Sang verify: mọi task done (task đã drop không tính) và mọi
+                 yêu cầu còn task nhận. Sang done: mọi task done, lần verify gần nhất (ghi từ lúc vào bước verify lần
+                 này) là pass, và cổng verify.md bên dưới. Bước lạ trong state.json → chỉ cho về spec.
   task add    → không thêm vào feature đã done.
-  task start/done → chỉ ở bước build.   verify pass|fail → chỉ ở bước verify.
+  task start/done/block → chỉ ở bước build; block không áp lên task đã done.
+  task drop   → không bỏ task duy nhất nhận một yêu cầu; mỗi lần bỏ ghi một dòng vào journal.md.
+  verify pass|fail → chỉ ở bước verify; đã ghi fail trong lượt này thì về build rồi mới ghi được pass.
+                 Có git: pass bị từ chối khi code đổi từ lúc vào verify, hoặc lần trước fail mà code chưa đổi
+                 (--override "<ai xác nhận>" ghi vào journal). Sang verify: spec không được mất yêu cầu so với lúc vào build.
+  quick       → từ chối khi có feature đang ở bước verify.
   task done   → conform.py trên file của task + test theo diff (affected.py). Trượt → không đánh done.
   task done   → conform không chạy được hoặc quá giờ cũng là trượt.
   DỪNG:       → task trượt cổng 3 lần liên tiếp cùng loại lỗi, hoặc verify fail 3 lần liên tiếp: dừng, hỏi người dùng.
@@ -98,8 +104,14 @@ def migrate(state):
     for x in state["followups"]:
         x.setdefault("severity", "")
     for f in state["features"].values():
+        f.setdefault("step", "spec")
+        f.setdefault("tasks", [])
+        f.setdefault("updated", "")
         f.setdefault("verify", [])
         f.setdefault("human", [])
+        for r in f["verify"]:
+            r.setdefault("result", "")
+            r.setdefault("issues", [])
         for t in f.get("tasks", []):
             t.setdefault("commit", "")
             t.setdefault("checks", {})
@@ -445,10 +457,27 @@ def sync_human(root, state, name):
     return items
 
 
-def requirement_ids(root, name, headings=("Yêu cầu",)):
-    """Số của các yêu cầu đã viết thật dưới những mục `## <heading>`, theo thứ tự gặp; None khi chưa có spec.md.
+SPEC_REQ_HEADINGS = ("Yêu cầu", "Kịch bản lần hai")   # hai mục có dòng đánh số mà task phải nhận qua --reqs
+REQ_FORMAT = "mỗi yêu cầu một dòng `1. Khi … thì …` ngay dưới `## Yêu cầu` (không checkbox, không in đậm số, không bảng)"
 
-    Dòng placeholder `<…>` của template không tính. Nhận cả `4. …` lẫn `- 4. …` (mục "Kịch bản lần hai" là danh sách).
+
+def is_placeholder(text):
+    """Chữ giữ chỗ chưa viết: `<Khi … thì …>`, `Khi … thì …`, `Khi <bấm nút> thì <…>`, `TODO: …`, `[điền sau]`, `N/A`.
+
+    Phần trong ngoặc kép hay backtick là chữ thật của UI/code (`"Đang tải…"`, `List<…>`), không xét.
+    """
+    t = re.sub(r"`[^`]*`|\"[^\"]*\"|“[^”]*”|'[^']*'", "", text).strip()
+    return bool(re.fullmatch(r"<[^>]*>", t) or re.search(r"…|\.\.\.", t)
+                or re.search(r"<[^<>]*\s[^<>]*>", t)            # <bấm nút>: tên widget không có dấu cách
+                or re.search(r"(?i)\[\s*(?:điền|todo|tbd|\s*\])", t)    # [điền sau], [TODO], []; link [x](y) thì không
+                or re.match(r"(?i)(?:todo|tbd|n/a)\b", t)
+                or re.fullmatch(r"\?+", t))
+
+
+def requirement_lines(root, name, headings=("Yêu cầu",)):
+    """[(số, chữ)] của các dòng đánh số mức nông nhất dưới những mục `## <heading>`; None khi chưa có spec.md.
+
+    Nhận cả `4. …` lẫn `- 4. …` (mục "Kịch bản lần hai" là danh sách). Dòng giữ chỗ vẫn trả về; lọc bằng is_placeholder.
     """
     p = Path(root) / FEATURES_REL / name / "spec.md"
     if not p.is_file():
@@ -462,13 +491,19 @@ def requirement_ids(root, name, headings=("Yêu cầu",)):
             section += 1
             continue
         m = re.match(r"^(\s*)(?:[-*]\s+)?(\d+)[.)]\s+(\S.*)$", line)
-        if inside and m and not re.fullmatch(r"<[^>]*>", m.group(3).strip()):
-            found.append((section, len(m.group(1).expandtabs(4)), int(m.group(2))))
+        if inside and m:
+            found.append((section, len(m.group(1).expandtabs(4)), int(m.group(2)), m.group(3).strip()))
     # dòng đánh số thụt sâu hơn mức nông nhất của mục là chi tiết của yêu cầu phía trên, không phải yêu cầu
     top = {}
-    for sec, indent, _ in found:
+    for sec, indent, _, _ in found:
         top[sec] = min(indent, top.get(sec, indent))
-    return [n for sec, indent, n in found if indent == top[sec]]
+    return [(n, txt) for sec, indent, n, txt in found if indent == top[sec]]
+
+
+def requirement_ids(root, name, headings=("Yêu cầu",)):
+    """Số của các yêu cầu đã viết thật (không tính dòng giữ chỗ); None khi chưa có spec.md."""
+    lines = requirement_lines(root, name, headings)
+    return None if lines is None else [n for n, txt in lines if not is_placeholder(txt)]
 
 
 def spec_requirements(root, name):
@@ -476,8 +511,38 @@ def spec_requirements(root, name):
     return None if ids is None else len(ids)
 
 
+def uncovered(root, name, tasks):
+    """Số yêu cầu trong spec mà không task nào trong `tasks` nhận qua --reqs; rỗng khi chưa có spec.md."""
+    reqs = set(requirement_ids(root, name, SPEC_REQ_HEADINGS) or [])
+    return sorted(reqs - {n for t in tasks for n in t.get("reqs", [])})
+
+
+def requirement_snapshot(root, name):
+    """{mục: [số]} lúc vào build: spec bị gọt hay đánh số lại trong lúc build thì so với mốc này mới thấy."""
+    return {h: requirement_ids(root, name, (h,)) or [] for h in SPEC_REQ_HEADINGS}
+
+
+def lost_requirements(before, after):
+    return [n for h in SPEC_REQ_HEADINGS for n in (before or {}).get(h, []) if n not in after.get(h, [])]
+
+
+def code_changed_since(root, base):
+    """File có trong git đổi so với base (đã commit hay chưa), trừ docs/napoleon/; rỗng khi không có git hay base."""
+    if not base:
+        return []
+    r = git(root, "diff", "--name-only", "-z", base)
+    if not r or r.returncode != 0:
+        return []
+    return sorted(p for p in r.stdout.split("\0") if p and not p.startswith(str(STATE_REL.parent) + "/"))
+
+
 def gate_step(root, name, f, target):
     """Chỉ tiến một bước, và chỉ khi bước hiện tại đã có sản phẩm của nó. Lùi thì luôn được."""
+    if f["step"] not in STEPS:
+        if target == "spec":
+            return
+        die(f"bước hiện tại của '{name}' là '{f['step']}', không có trong {STEPS} (state.json bị sửa tay?)\n"
+            f"→ state.py feature step {name} spec rồi tiến lại; sản phẩm còn đủ thì cổng cho qua")
     cur, new = STEPS.index(f["step"]), STEPS.index(target)
     if new <= cur:
         return
@@ -489,10 +554,15 @@ def gate_step(root, name, f, target):
     if target in ("build", "verify") and not live:
         die(f"chưa sang {target} được: chưa có task nào (không tính task đã bỏ)\n→ state.py task add {name} \"<việc>\" --files <file>")
     if target == "plan":
+        lines = requirement_lines(root, name, SPEC_REQ_HEADINGS)
+        held = [n for n, txt in lines or [] if is_placeholder(txt)]
+        if held and spec_requirements(root, name):
+            die(f"chưa sang plan được: {d / 'spec.md'} còn yêu cầu chưa viết (chữ giữ chỗ): "
+                + ", ".join(f"#{n}" for n in held) + "\n→ viết nốt hoặc xoá các dòng đó rồi chạy lại")
         n = spec_requirements(root, name)
         if not n:
             die(f"chưa sang plan được: {d / 'spec.md'} " + ("chưa có" if n is None else "chưa có yêu cầu đánh số nào dưới mục '## Yêu cầu'")
-                + "\n→ viết spec rồi chạy lại")
+                + f"\n→ {REQ_FORMAT}")
     elif target == "build":
         if not (Path(root) / d / "plan.md").is_file():
             die(f"chưa sang build được: chưa có {d / 'plan.md'}")
@@ -507,6 +577,18 @@ def gate_step(root, name, f, target):
             + (f"\n→ state.py task done {name} <id>; task blocked thì state.py task start {name} <id> rồi làm tiếp;"
                f" task không còn cần thì hỏi người dùng rồi state.py task drop {name} <id> \"<lý do>\""
                if target == "verify" else f"\n→ state.py feature step {name} build, làm xong task rồi verify lại"))
+    if target == "verify":
+        # spec bị gọt, đánh số lại hay thêm yêu cầu giữa chừng thì "mọi task done" không còn nghĩa là feature xong
+        lost = lost_requirements(f.get("reqs_at_build"), requirement_snapshot(root, name))
+        if lost:
+            die(f"chưa sang verify được: spec.md không còn yêu cầu " + ", ".join(f"#{n}" for n in lost)
+                + " so với lúc vào build (xoá, thành chữ giữ chỗ, hay đánh số lại)\n"
+                f"→ đổi yêu cầu là việc của bước plan: hỏi người dùng, state.py feature step {name} plan, sửa spec, rồi build lại")
+        left = uncovered(root, name, live)
+        if left:
+            die(f"chưa sang verify được: yêu cầu " + ", ".join(f"#{n}" for n in left) + " không còn task nào nhận\n"
+                f"→ state.py task add {name} \"<việc>\" --reqs <số> (hoặc task set {name} <id> --reqs); "
+                f"yêu cầu không làm nữa thì hỏi người dùng rồi state.py feature step {name} plan để sửa spec")
     # pass ghi trước lần lùi về build không tính: code đã đổi sau lần verify đó
     fresh = f["verify"][f.get("verify_from", 0):]
     if target == "done" and (not fresh or fresh[-1]["result"] != "pass"):
@@ -543,7 +625,13 @@ def cmd_feature(root, a):
             if repeats:
                 print("lỗi lặp cần chặn bằng máy (chạy /retro): " + ", ".join(f"{k}×{v}" for k, v in repeats))
         if a.step == "verify" and f["step"] != "verify":
-            f["verify_from"] = len(f["verify"])
+            f["verify_from"], f["verify_base"] = len(f["verify"]), git_head(root)
+        if a.step == "build" and f["step"] == "plan":
+            snap = requirement_snapshot(root, a.name)
+            lost = lost_requirements(f.get("reqs_at_build"), snap)
+            if lost:
+                append_journal(root, a.name, "spec bỏ yêu cầu " + ", ".join(f"#{n}" for n in lost) + " so với lần build trước")
+            f["reqs_at_build"] = snap
         f["step"] = a.step
         f["updated"] = now()
     elif a.action == "show":
@@ -604,6 +692,10 @@ def cmd_quick(root, a):
     if not title:
         die("quick cần mô tả việc: state.py quick \"<việc>\" [--files a,b]")
     state = load_state(root)
+    # code đổi dưới chân bước verify thì kết quả verifier/bug-hunter không còn ứng với code nữa
+    for name in (n for n, x in state["features"].items() if n != QUICK and x["step"] == "verify"):
+        die(f"'{name}' đang ở bước verify: sửa code lúc này làm kết quả verify không còn đúng\n"
+            f"→ lỗi của feature đó: state.py feature step {name} build rồi task add/start; việc khác: chờ verify xong")
     f = state["features"].setdefault(QUICK, {"step": "build", "tasks": [], "verify": [], "human": [], "updated": now()})
     # hai việc nhỏ cùng mở thì diff và test theo diff của chúng gộp vào nhau
     for cur in (x for x in f["tasks"] if x["status"] == "in_progress"):
@@ -634,8 +726,8 @@ def cmd_task(root, a):
         f["updated"] = now()
         save_state(root, state)
         return
-    if a.action in ("start", "done") and f["step"] != "build":
-        back = STEPS.index(f["step"]) > STEPS.index("build")
+    if a.action in ("start", "done", "block") and f["step"] != "build":
+        back = f["step"] in STEPS and STEPS.index(f["step"]) > STEPS.index("build")
         die(f"task chỉ {a.action} được ở bước build; '{a.feature}' đang ở {f['step']}\n→ state.py feature step {a.feature} "
             + ("build" if back else "<bước kế> (cổng sẽ nói còn thiếu gì)"))
     if a.action == "done":
@@ -683,6 +775,8 @@ def cmd_task(root, a):
         if a.action == "start":
             start_task(root, state, t)
         elif a.action == "block":
+            if t["status"] == "done":
+                die(f"task #{t['id']} đã done, không chặn được\n→ cần làm lại thì state.py task start {a.feature} {t['id']}")
             t["status"], t["blocker"] = "blocked", a.reason
             close_span(t)
         elif a.action == "drop":
@@ -690,8 +784,16 @@ def cmd_task(root, a):
                 die("việc đã xong thì không bỏ được: task done giữ nguyên, feature done thì state.py feature step <tên> build trước")
             if not a.reason.strip():
                 die("task drop cần lý do: ai quyết bỏ, vì sao")
+            others = [x for x in f["tasks"] if x is not t and x["status"] != "dropped"]
+            lost = sorted(set(uncovered(root, a.feature, others)) - set(uncovered(root, a.feature, others + [t])))
+            if lost:
+                die(f"task #{t['id']} là task duy nhất nhận yêu cầu " + ", ".join(f"#{n}" for n in lost) + "\n"
+                    f"→ bỏ cả yêu cầu thì hỏi người dùng, state.py feature step {a.feature} plan, bỏ yêu cầu khỏi "
+                    f"{FEATURES_REL / a.feature / 'spec.md'} rồi drop lại; không thì làm task này")
             t["status"], t["blocker"], t["dropped"] = "dropped", "", a.reason.strip()
             close_span(t)
+            # auto không có người đứng xem: việc bị bỏ phải nằm ở chỗ người dùng đọc lại được
+            append_journal(root, a.feature, f"task drop #{t['id']} {t['title']}: {t['dropped']}")
     f["updated"] = now()
     save_state(root, state)
 
@@ -702,7 +804,23 @@ def cmd_verify(root, a):
     if f["step"] != "verify":
         die(f"kết quả verify chỉ ghi được ở bước verify; '{a.feature}' đang ở {f['step']}\n"
             f"→ state.py feature step {a.feature} verify")
-    extra = [t for t in toolchain(root).get("issue_tags") or [] if isinstance(t, str)]
+    fresh = f["verify"][f.get("verify_from", 0):]
+    if a.result == "pass" and fresh and fresh[-1]["result"] == "fail":
+        die(f"lần verify trước trong lượt này là fail; chưa về build sửa thì pass chỉ là đổi lời\n"
+            f"→ state.py feature step {a.feature} build, sửa, rồi feature step {a.feature} verify và verify lại")
+    head = git_head(root)
+    if a.result == "pass":
+        moved = code_changed_since(root, f.get("verify_base", ""))
+        if moved:
+            die(f"code đổi từ lúc vào bước verify: {', '.join(moved[:5])}" + (" …" if len(moved) > 5 else "")
+                + f"\n→ kết quả verify là của code cũ: state.py feature step {a.feature} build rồi verify lại")
+        fails = [r for r in f["verify"] if r["result"] == "fail"]
+        last_fail = fails[-1] if fails and f["verify"][-1]["result"] == "fail" else None
+        if last_fail and last_fail.get("head") and not code_changed_since(root, last_fail["head"]) and not a.override:
+            die("lần verify trước là fail mà code chưa đổi gì từ đó\n"
+                f"→ về build sửa (state.py feature step {a.feature} build); fail đó ghi nhầm thì hỏi người dùng rồi "
+                f"verify {a.feature} pass --override \"<ai xác nhận, vì sao>\"")
+    extra =[t for t in toolchain(root).get("issue_tags") or [] if isinstance(t, str)]
     known = [*ISSUE_TAGS, *extra]
     unknown = sorted(set(a.issue or []) - set(known))
     if unknown:
@@ -710,8 +828,11 @@ def cmd_verify(root, a):
             f"nhãn dùng được: {', '.join(known)}\n"
             f"→ chọn nhãn gần nhất và ghi chi tiết vào --note; loại lỗi mới thật sự → thêm vào "
             f"{TOOLCHAIN_REL} khoá \"issue_tags\"")
-    f["verify"].append({"at": now(), "result": a.result, "issues": sorted(set(a.issue or [])), "note": a.note or ""})
+    note = " · ".join(x for x in (a.note, a.override and f"override: {a.override}") if x)
+    f["verify"].append({"at": now(), "result": a.result, "issues": sorted(set(a.issue or [])), "note": note, "head": head})
     f["updated"] = now()
+    if a.override:
+        append_journal(root, a.feature, f"verify pass ghi đè lần fail trước: {a.override}")
     rounds = len(f["verify"])
     save_state(root, state)
     print(f"verify lần {rounds}: {a.result}" + (f" — {', '.join(sorted(set(a.issue or [])))}" if a.issue else ""))
@@ -866,6 +987,7 @@ def main(argv=None):
     ve.add_argument("feature"); ve.add_argument("result", choices=["pass", "fail"])
     ve.add_argument("--issue", action="append", help="nhãn ngắn loại lỗi, lặp được: --issue hardcode --issue ham-dai")
     ve.add_argument("--note")
+    ve.add_argument("--override", help="pass dù lần fail trước chưa kèm sửa code: ghi ai xác nhận fail đó nhầm")
 
     hu = sub.add_parser("human")
     hu.add_argument("feature"); hu.add_argument("action", choices=["list", "tick", "tick-all"])

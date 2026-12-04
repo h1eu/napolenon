@@ -123,6 +123,48 @@ OUT=$(pre Write '{"file_path":"docs/napoleon/implementation.md"}')
 [ "$(echo "$OUT" | decision)" = "deny" ] || fail "không chặn sửa tay implementation.md: $OUT"
 echo "$OUT" | grep -q "implementation.py" || fail "thông báo không chỉ sang implementation.py"
 
+echo "test_guard_code_edit_needs_a_task_in_progress"
+TK=$(tmp); (cd "$TK" && git init -q)
+python3 "$TOOLS/state.py" --root "$TK" init >/dev/null
+python3 "$TOOLS/state.py" --root "$TK" feature add login >/dev/null
+pre_tk() { printf '{"tool_name":"%s","tool_input":%s}' "$1" "$2" | CLAUDE_PROJECT_DIR="$TK" python3 "$G"; }
+for P in "lib/a.dart" "$TK/lib/b.dart"; do
+  OUT=$(pre_tk Edit "{\"file_path\":\"$P\"}")
+  [ "$(echo "$OUT" | decision)" = "deny" ] || fail "sửa code khi không có task đang làm mà không chặn: $P → $OUT"
+done
+echo "$OUT" | grep -q "state.py quick" || fail "lời chặn không chỉ lối /quick: $OUT"
+OUT=$(pre_tk Write '{"file_path":"docs/site/src/App.tsx"}')
+[ "$(echo "$OUT" | decision)" = "deny" ] || fail "code thật trong docs/ (monorepo) lọt: $OUT"
+if [ "$(uname)" = "Darwin" ]; then
+  UP=$(echo "$TK" | tr '[:lower:]' '[:upper:]')
+  OUT=$(pre_tk Edit "{\"file_path\":\"$UP/lib/c.dart\"}")
+  [ "$(echo "$OUT" | decision)" = "deny" ] || fail "đường dẫn viết hoa trên macOS lọt: $OUT"
+fi
+for P in "docs/napoleon/features/login/spec.md" ".claude/tools/x.py" "pubspec.yaml" "/tmp/elsewhere/a.dart" "lib/.gitkeep" \
+         "android/app/build.gradle.kts" "vite.config.js"; do
+  OUT=$(pre_tk Write "{\"file_path\":\"$P\"}")
+  [ "$(echo "$OUT" | decision)" = "allow" ] || fail "chặn nhầm file không phải code dự án: $P → $OUT"
+done
+OUT=$(printf '{"tool_name":"Edit","tool_input":{"file_path":"lib/a.dart"}}' \
+  | CLAUDE_PROJECT_DIR="$TK" NAPOLEON_ALLOW_UNTRACKED_EDITS=1 python3 "$G")
+[ -z "$OUT" ] || fail "cờ NAPOLEON_ALLOW_UNTRACKED_EDITS không mở lối: $OUT"
+python3 - "$TK/docs/napoleon/state.json" <<'PY'
+import json, sys
+p = sys.argv[1]; s = json.load(open(p))
+s["features"]["login"]["tasks"] = [{"id": 1, "title": "a", "status": "in_progress"}]   # task bỏ dở rồi lùi về spec
+s["features"]["login"]["step"] = "spec"
+json.dump(s, open(p, "w"))
+PY
+OUT=$(pre_tk Edit '{"file_path":"lib/a.dart"}')
+[ "$(echo "$OUT" | decision)" = "deny" ] || fail "task in_progress của feature đang ở spec mà vẫn cho sửa code: $OUT"
+python3 "$TOOLS/state.py" --root "$TK" quick "sửa nhỏ" --new lib/a.dart >/dev/null 2>&1
+OUT=$(pre_tk Edit '{"file_path":"lib/a.dart"}')
+[ "$(echo "$OUT" | decision)" = "allow" ] || fail "có task đang làm mà vẫn chặn: $OUT"
+echo "{bad" > "$TK/docs/napoleon/state.json"
+OUT=$(pre_tk Edit '{"file_path":"lib/a.dart"}')
+[ "$(echo "$OUT" | decision)" = "allow" ] || fail "state.json hỏng thì phải cho qua (state.py sẽ báo): $OUT"
+grep -q '"kind": "untracked-edit"' "$TK/reports/guard.jsonl" 2>/dev/null || fail "chặn sửa code ngoài task mà không ghi log"
+
 echo "test_guard_blocks_recursive_symbol_grep"
 CG=$(tmp); mkdir -p "$CG/.codegraph" "$CG/lib" "$CG/test" "$CG/bin"; printf '#!/bin/sh\n' > "$CG/bin/codegraph"; chmod +x "$CG/bin/codegraph"
 printf '// khay so sánh\n\nclass CompareTray {}\n' > "$CG/lib/compare_tray.dart"

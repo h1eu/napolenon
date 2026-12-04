@@ -717,9 +717,159 @@ class StepGateTest(unittest.TestCase):
         run(self.root, "verify", "login", "pass")
         run(self.root, "verify", "login", "fail", "--issue", "hardcode")
         self.assertEqual(self.step("done").returncode, 1)                       # lần cuối là fail
+        self.step("build"); self.step("verify")
         run(self.root, "verify", "login", "pass")
         self.assertEqual(self.step("done").returncode, 0)
         self.assertEqual(self.step(), "done")
+
+    def test_pass_right_after_fail_needs_a_trip_to_build(self):
+        self.to_verify()
+        run(self.root, "verify", "login", "fail", "--issue", "hardcode")
+        r = run(self.root, "verify", "login", "pass")
+        self.assertEqual(r.returncode, 1)                                       # fail mà chưa sửa gì thì pass là đổi lời
+        self.assertIn("feature step login build", r.stderr)
+        self.assertEqual([v["result"] for v in state_of(self.root)["features"]["login"]["verify"]], ["fail"])
+        self.assertEqual(self.step("build").returncode, 0)
+        self.assertEqual(self.step("verify").returncode, 0)
+        self.assertEqual(run(self.root, "verify", "login", "pass").returncode, 0)
+        self.assertEqual(self.step("done").returncode, 0)
+
+    def test_drop_cannot_leave_a_requirement_without_a_task(self):
+        tid = self.to_build()
+        extra = run(self.root, "task", "add", "login", "b", "--new", "lib/b.dart", "--reqs", "1").stdout.strip()
+        self.assertEqual(run(self.root, "task", "drop", "login", tid, "trùng với task b").returncode, 0)
+        r = run(self.root, "task", "drop", "login", extra, "không cần")
+        self.assertEqual(r.returncode, 1)                                       # yêu cầu #1 sẽ không còn ai làm
+        self.assertIn("#1", r.stderr)
+        self.assertIn("spec.md", r.stderr)
+        self.assertEqual(self.task(1)["status"], "todo")
+        journal = (self.root / "docs/napoleon/journal.md").read_text(encoding="utf-8")
+        self.assertIn(f"task drop #{tid}", journal)                             # bỏ việc phải để lại dấu người đọc được
+        self.assertIn("trùng với task b", journal)
+
+    def test_verify_needs_every_requirement_still_taken(self):
+        tid = self.to_build()
+        run(self.root, "task", "start", "login", tid)
+        run(self.root, "task", "done", "login", tid, "--skip-tests", "--skip-conform")
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n1. Khi bấm đăng xuất thì không còn người dùng\n"
+                            "2. Khi đăng xuất thì xoá cache\n")
+        r = self.step("verify")
+        self.assertEqual(r.returncode, 1)                                       # spec thêm yêu cầu giữa chừng
+        self.assertIn("yêu cầu #2", r.stderr)
+        extra = run(self.root, "task", "add", "login", "c", "--new", "lib/c.dart", "--reqs", "2").stdout.strip()
+        run(self.root, "task", "start", "login", extra)
+        run(self.root, "task", "done", "login", extra, "--skip-tests", "--skip-conform")
+        self.assertEqual(self.step("verify").returncode, 0)
+
+    def test_block_only_during_build_and_never_on_finished_work(self):
+        tid = run(self.root, "task", "add", "login", "a").stdout.strip()
+        r = run(self.root, "task", "block", "login", tid, "chờ API")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("build", r.stderr)
+        self.tmp.cleanup(); self.setUp()
+        self.to_verify()
+        r = run(self.root, "task", "block", "login", "1", "chờ API")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("feature step login build", r.stderr)
+        self.step("build")
+        r = run(self.root, "task", "block", "login", "1", "chờ API")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.task()["status"], "done")
+
+    def test_placeholder_requirements_block_plan(self):
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n1. Khi đăng nhập đúng thì vào Home\n"
+                            "2. Khi <…> thì <…>\n3. TODO\n4. ...\n5. Khi … thì …\n6. TODO: viết sau\n"
+                            "7. Khi <bấm nút> thì <hiện lỗi>\n8. [điền sau]\n9. N/A\n")
+        r = self.step("plan")
+        self.assertEqual(r.returncode, 1)
+        for n in range(2, 10):
+            self.assertIn(f"#{n}", r.stderr)
+        self.assertNotIn("#1", r.stderr)
+
+    def test_real_requirements_are_not_taken_for_placeholders(self):
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n1. Hiện chữ \"Đang tải…\" khi chờ\n"
+                            "2. Trả `List<…>` rỗng khi lỗi\n3. <Banner> hiện khi mất mạng\n"
+                            "4. Danh sách TODO hiện việc chưa xong\n")
+        r = self.step("plan")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def two_requirements_built(self):
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n1. Khi bấm đăng xuất thì không còn người dùng\n"
+                            "2. Khi mất mạng thì báo lỗi\n")
+        self.step("plan")
+        self.doc("plan.md", "# Plan\n")
+        for title, f, n in (("a", "lib/a.dart", "1"), ("b", "lib/b.dart", "2")):
+            run(self.root, "task", "add", "login", title, "--new", f, "--reqs", n)
+        self.assertEqual(self.step("build").returncode, 0)
+        for tid in ("1", "2"):
+            run(self.root, "task", "start", "login", tid)
+            run(self.root, "task", "done", "login", tid, "--skip-tests", "--skip-conform")
+
+    def test_spec_losing_a_requirement_during_build_goes_back_to_plan(self):
+        self.two_requirements_built()
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n1. Khi bấm đăng xuất thì không còn người dùng\n"
+                            "2. Khi mất mạng thì <…>\n")
+        r = self.step("verify")
+        self.assertEqual(r.returncode, 1)                                       # spec bị gọt trong lúc build
+        self.assertIn("#2", r.stderr)
+        self.assertIn("feature step login plan", r.stderr)
+        self.assertEqual(self.step("plan").returncode, 0)
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n1. Khi bấm đăng xuất thì không còn người dùng\n")
+        r = self.step("build")
+        self.assertEqual(r.returncode, 1)                                       # task #2 còn khai yêu cầu đã bỏ
+        self.assertIn("task set login", r.stderr)
+        self.assertEqual(run(self.root, "task", "set", "login", "2", "--reqs", "").returncode, 0)
+        self.assertEqual(self.step("build").returncode, 0)
+        journal = (self.root / "docs/napoleon/journal.md").read_text(encoding="utf-8")
+        self.assertIn("spec bỏ yêu cầu #2", journal)                            # đổi yêu cầu phải để lại dấu
+        self.assertEqual(self.step("verify").returncode, 0)
+
+    def test_renumbering_second_round_scenarios_counts_as_losing_them(self):
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n1. Khi đăng xuất thì xoá phiên\n\n"
+                            "## Kịch bản lần hai\n- 2. Bấm hai lần → một request\n")
+        self.step("plan")
+        self.doc("plan.md", "# Plan\n")
+        run(self.root, "task", "add", "login", "a", "--new", "lib/a.dart", "--reqs", "1,2")
+        self.assertEqual(self.step("build").returncode, 0)
+        run(self.root, "task", "start", "login", "1")
+        run(self.root, "task", "done", "login", "1", "--skip-tests", "--skip-conform")
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n1. Khi đăng xuất thì xoá phiên\n\n"
+                            "## Kịch bản lần hai\n- 1. Bấm hai lần → một request\n")
+        r = self.step("verify")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("#2", r.stderr)
+
+    def test_quick_is_refused_while_a_feature_is_in_verify(self):
+        self.to_verify()
+        r = run(self.root, "quick", "sửa lỗi nhẹ bug-hunter", "--files", "lib/a.dart")
+        self.assertEqual(r.returncode, 1)                                       # code đổi dưới chân verify
+        self.assertIn("feature step login build", r.stderr)
+        self.assertNotIn("_quick", state_of(self.root)["features"])
+
+    def test_spec_rejected_says_what_format_is_counted(self):
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n- [ ] 1. Khi đăng nhập thì vào Home\n")
+        r = self.step("plan")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("1. Khi … thì …", r.stderr)
+
+    def test_unknown_step_in_state_is_reported_not_crashed(self):
+        force_step(self.root, "login", "review")
+        for args in (("feature", "step", "login", "plan"), ("task", "start", "login", "1"), ("verify", "login", "pass")):
+            r = run(self.root, *args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertNotIn("Traceback", r.stderr, args)
+        r = self.step("plan")
+        self.assertIn("feature step login spec", r.stderr)
+        self.assertEqual(self.step("spec").returncode, 0)
+
+    def test_feature_missing_keys_does_not_crash(self):
+        p = self.root / "docs/napoleon/state.json"
+        data = json.loads(p.read_text(encoding="utf-8"))
+        data["features"]["login"] = {"verify": [{"at": "x"}]}
+        p.write_text(json.dumps(data), encoding="utf-8")
+        for args in (("show",), ("show", "--brief"), ("feature", "step", "login", "plan"), ("task", "add", "login", "a")):
+            r = run(self.root, *args)
+            self.assertNotIn("Traceback", r.stderr, args)
 
     def test_done_still_needs_ticked_boxes(self):
         self.to_verify()
@@ -803,7 +953,8 @@ class StepGateTest(unittest.TestCase):
         self.assertEqual(self.step("build").returncode, 1)
         run(self.root, "task", "add", "login", "b", "--new", "lib/b.dart", "--reqs", "1")
         self.assertEqual(self.step("build").returncode, 0)
-        run(self.root, "task", "drop", "login", "2", "không cần")
+        self.doc("spec.md", "# Spec\n\n## Yêu cầu\n\n## Không làm trong feature này\n1. đăng xuất\n")
+        run(self.root, "task", "drop", "login", "2", "spec chuyển yêu cầu 1 sang Không làm")
         r = self.step("verify")
         self.assertEqual(r.returncode, 1)                                       # bỏ hết task thì không có gì để verify
         self.assertIn("task add login", r.stderr)
@@ -839,6 +990,79 @@ class StepGateTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("feature step login verify", r.stderr)
         self.assertEqual(state_of(self.root)["features"]["login"]["verify"], [])
+
+
+class VerifyNeedsRealChangeTest(unittest.TestCase):
+    """Có git thì pass phải đi với code thật: không đổi code trong lúc verify, và fail rồi thì phải có sửa."""
+    tearDown, step, doc = StepGateTest.tearDown, StepGateTest.step, StepGateTest.doc
+    to_plan, to_build, to_verify = StepGateTest.to_plan, StepGateTest.to_build, StepGateTest.to_verify
+
+    def setUp(self):
+        StepGateTest.setUp(self)
+        self.git("init", "-q")
+        self.commit("khởi tạo")
+
+    def git(self, *args):
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
+        return subprocess.run(["git", "-C", str(self.root), *args], capture_output=True, text=True, env=env)
+
+    def commit(self, msg):
+        self.git("add", "-A")
+        self.git("commit", "-qm", msg, "--allow-empty")
+
+    def verified_tree(self):
+        self.to_verify()
+        write(self.root, "lib/a.dart", "class A {}\n")
+        self.commit("task a")
+
+    def test_code_changed_during_verify_blocks_pass(self):
+        self.to_build()
+        write(self.root, "lib/a.dart", "class A {}\n")
+        self.commit("task a")
+        run(self.root, "task", "start", "login", "1")
+        run(self.root, "task", "done", "login", "1", "--skip-tests", "--skip-conform")
+        self.assertEqual(self.step("verify").returncode, 0)
+        self.doc("verify.md", TICKED)
+        write(self.root, "lib/a.dart", "class A { int x = 1; }\n")
+        self.commit("sửa trong lúc verify")
+        r = run(self.root, "verify", "login", "pass")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("lib/a.dart", r.stderr)
+        self.assertIn("feature step login build", r.stderr)
+        self.step("build"); self.step("verify")
+        self.assertEqual(run(self.root, "verify", "login", "pass").returncode, 0)
+
+    def test_docs_written_during_verify_do_not_count(self):
+        self.verified_tree()
+        self.step("build"); self.step("verify")
+        self.doc("verify.md", TICKED)
+        self.commit("verify.md")
+        self.assertEqual(run(self.root, "verify", "login", "pass").returncode, 0)
+
+    def test_pass_after_fail_needs_code_to_change(self):
+        self.verified_tree()
+        self.step("build"); self.step("verify")
+        run(self.root, "verify", "login", "fail", "--issue", "hoi-quy")
+        self.step("build"); self.step("verify")
+        r = run(self.root, "verify", "login", "pass")
+        self.assertEqual(r.returncode, 1)                                       # đi build rồi về mà không sửa gì
+        self.assertIn("--override", r.stderr)
+        self.step("build")
+        write(self.root, "lib/a.dart", "class A { int fixed = 1; }\n")
+        self.commit("sửa hồi quy")
+        self.step("verify")
+        self.assertEqual(run(self.root, "verify", "login", "pass").returncode, 0)
+
+    def test_override_records_who_said_the_fail_was_wrong(self):
+        self.verified_tree()
+        self.step("build"); self.step("verify")
+        run(self.root, "verify", "login", "fail", "--issue", "hoi-quy")
+        self.step("build"); self.step("verify")
+        r = run(self.root, "verify", "login", "pass", "--override", "người dùng: fail ghi nhầm feature")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("fail ghi nhầm", state_of(self.root)["features"]["login"]["verify"][-1]["note"])
+        self.assertIn("fail ghi nhầm", (self.root / "docs/napoleon/journal.md").read_text(encoding="utf-8"))
 
 
 class NoCommitTest(unittest.TestCase):
@@ -1113,6 +1337,8 @@ class StopSignalTest(unittest.TestCase):
     def test_pass_breaks_the_streak(self):
         force_step(self.root, "login", "verify")
         for result in ("fail", "fail", "pass", "fail"):
+            if result == "pass":                       # pass ngay sau fail chỉ ghi được sau một vòng về build
+                force_step(self.root, "login", "build"); force_step(self.root, "login", "verify")
             out = run(self.root, "verify", "login", result).stdout
         self.assertNotIn("DỪNG", out)
         self.assertIn("về bước build", out)

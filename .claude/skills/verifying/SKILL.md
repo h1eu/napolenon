@@ -49,7 +49,7 @@ Kết quả → bảng vào `verify.md` mục `## Săn lỗi`.
 - Lỗi "nặng" → về build: viết test tái hiện trước, sửa sau. Không tranh luận bằng lời; phản bác thì phản bác bằng test xanh.
 - Lỗi "nặng" không hẹn lại được: `followup add --severity nang` bị từ chối.
 - Lỗi "vừa" không sửa ngay → `state.py followup add <tên> "<lỗi>" --source bug-hunter --severity vua`.
-- Lỗi "nhẹ" → sửa nếu rẻ; không thì để nguyên trong bảng `## Săn lỗi`. Chỉ hẹn lại (`--severity nhe`) khi người dùng muốn.
+- Lỗi "nhẹ" → sửa nếu rẻ, nhưng sửa là về build (`state.py feature step <tên> build`, `task add`/`start`, rồi verify lại): `verify pass` từ chối khi code đổi từ lúc vào verify, `/quick` từ chối khi có feature đang verify; không thì để nguyên trong bảng `## Săn lỗi`. Chỉ hẹn lại (`--severity nhe`) khi người dùng muốn.
 - Mỗi feature tối đa 5 followup mở (`toolchain.json` → `followup_max`). Chạm trần → tool chặn và in danh sách: sửa bớt trong feature này hoặc `followup done <id>` việc đã xong. Không gộp nhiều lỗi vào một followup để lách.
 - "Khuôn lặp" agent nêu → dùng làm nhãn `--issue` khi ghi `state.py verify`.
 

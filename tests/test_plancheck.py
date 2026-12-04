@@ -98,7 +98,9 @@ class PlanCheckTest(unittest.TestCase):
     def test_dropped_task_does_not_cover(self):
         self.add("--files", "lib/a.dart", "--reqs", "1,2")
         self.add("--files", "lib/a.dart", "--reqs", "3")
-        sh(STATE, self.root, "task", "drop", "login", "2", "người dùng bỏ")
+        self.put("docs/napoleon/features/login/spec.md", SPEC.split("## Kịch bản")[0])   # lúc bỏ, spec chưa có #3
+        self.assertEqual(sh(STATE, self.root, "task", "drop", "login", "2", "người dùng bỏ").returncode, 0)
+        self.put("docs/napoleon/features/login/spec.md", SPEC)                           # rồi spec thêm lại #3
         self.assertIn("yêu cầu #3 chưa có task nào nhận", self.check().stdout)
 
     def test_dropped_task_is_not_checked(self):

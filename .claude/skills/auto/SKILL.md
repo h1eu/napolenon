@@ -43,12 +43,14 @@ Không tự đếm số lần; làm theo dòng `DỪNG:` của tool. Dừng thì
 
 ## Chuyển bước: cổng chạy bằng code
 `state.py feature step` chỉ cho tiến một bước mỗi lần gọi và in ra còn thiếu gì; vòng auto gọi nó sau mỗi bước:
-- → plan: `spec.md` có yêu cầu đánh số dưới `## Yêu cầu` (dòng `<…>` của template không tính).
+- → plan: `spec.md` có yêu cầu đánh số dưới `## Yêu cầu`, không còn dòng giữ chỗ (`<…>`, `Khi <…> thì <…>`, `TODO`, `...`).
 - → build: có `plan.md`, ít nhất một task, và `plancheck.py` đạt: task nào cũng có `--files`; file phải có thật trừ file khai `--new`; mọi số yêu cầu (mục "Yêu cầu" và dòng đánh số ở "Kịch bản lần hai") có task nhận qua `--reqs`; symbol ở `--symbols` có trong index. Trượt → sửa bằng `state.py task set <tên> <id> --files/--new/--reqs/--symbols`, hoặc sửa spec.
-- → verify: mọi task `done`. Task không còn cần → hỏi người dùng, được đồng ý thì `state.py task drop <tên> <id> "<ai quyết, vì sao>"`; không tự bỏ, không dùng `task done --skip-*` thay cho bỏ. Task đã bỏ `task start` lại được.
-- → done: mọi task `done`, lần `state.py verify` gần nhất là `pass`, `verify.md` hết ô trống ngoài mục Người. Kết quả `pass` ghi trước khi lùi về build không tính: quay lại verify thì verify lại.
+- → verify: mọi task `done`, và mọi yêu cầu trong spec còn task (chưa bỏ) nhận qua `--reqs`. Task không còn cần → hỏi người dùng, được đồng ý thì `state.py task drop <tên> <id> "<ai quyết, vì sao>"`; không tự bỏ, không dùng `task done --skip-*` thay cho bỏ. Task duy nhất nhận một yêu cầu thì drop bị từ chối: bỏ cả yêu cầu cần người dùng đồng ý và sửa spec. Mỗi lần drop ghi một dòng vào `journal.md`. Task đã bỏ `task start` lại được.
+- → done: mọi task `done`, lần `state.py verify` gần nhất là `pass`, `verify.md` hết ô trống ngoài mục Người. Kết quả `pass` ghi trước khi lùi về build không tính: quay lại verify thì verify lại. Đã ghi `fail` thì không ghi `pass` được trong cùng lượt: về build sửa trước. Có git thì `pass` còn bị từ chối khi code đổi từ lúc vào verify, hoặc khi lần trước là `fail` mà code chưa đổi gì từ đó; fail ghi nhầm → hỏi người dùng rồi `verify <tên> pass --override "<ai xác nhận, vì sao>"` (ghi vào journal).
+- Spec bị bỏ, đổi thành chữ giữ chỗ hay đánh số lại yêu cầu so với lúc vào build → cổng verify chặn: đổi yêu cầu là việc của bước plan (`feature step <tên> plan`), cần người dùng đồng ý; lần vào build sau ghi vào journal yêu cầu nào đã bỏ.
 - Feature đã `done` không nhận `task add`; cần làm thêm → `feature step <tên> build` trước.
-- `task start`/`task done` chỉ chạy ở bước build; `state.py verify` chỉ ghi ở bước verify. Lùi bước thì luôn được.
+- `task start`/`task done`/`task block` chỉ chạy ở bước build; `state.py verify` chỉ ghi ở bước verify. Lùi bước thì luôn được.
+- Hook chặn Write/Edit file code khi không task nào `in_progress` ở một feature đang ở bước build (hoặc `_quick`): viết code ở spec/plan, hay trước `task start`, đều bị từ chối. `/quick` bị từ chối khi có feature đang ở verify.
 
 ## Đóng task: cổng chạy bằng code
 ```bash

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hook PreToolUse: chặn ba việc mà rule bằng chữ không chặn được.
+"""Hook PreToolUse: chặn bốn việc mà rule bằng chữ không chặn được.
 
 1. Ghi file nguồn bằng Bash (`cat > a.dart`, `sed -i`, `python3 - <<EOF ... open(...,'w')`).
    Phải dùng Write/Edit để hook format/analyze (check.sh) chạy được.
@@ -7,13 +7,16 @@
 3. grep/rg đệ quy (hoặc tool Grep) trong thư mục code tìm đúng một tên symbol đã có trong index codegraph.
    Lời chặn mang luôn đáp án (nơi định nghĩa, quan hệ trong graph, các dòng xuất hiện): bị chặn mà trắng tay
    thì lách rẻ hơn tuân thủ. Không có lối thoát cho việc này — mẫu regex hay grep một file vốn không bị chặn.
+4. Write/Edit file code của dự án khi state.json có mà không task nào in_progress ở một feature đang ở bước build
+   (`_quick` luôn ở build): sửa ngoài task thì không có
+   mốc diff, không qua cổng conform + test, và vòng auto viết code ở bước spec/plan mà không ai thấy.
 
-  guard.py           # PreToolUse: chặn (3 việc trên)
+  guard.py           # PreToolUse: chặn (4 việc trên)
   guard.py --post    # PostToolUse: nhắc dùng codegraph cho các lần grep symbol còn lọt, không chặn
   guard.py --stats [--json] [--root DIR]   # đếm quyết định đã ghi ở reports/guard.jsonl
 
 stdin: JSON của hook. stdout: JSON quyết định / additionalContext. Luôn exit 0.
-Mở lối thoát: NAPOLEON_ALLOW_BASH_WRITES=1 (vd: script dựng fixture).
+Mở lối thoát: NAPOLEON_ALLOW_BASH_WRITES=1 (vd: script dựng fixture); NAPOLEON_ALLOW_UNTRACKED_EDITS=1 cho việc 4.
 """
 import json
 import os
@@ -55,6 +58,13 @@ QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
 DENY_BASH = ("Ghi file nguồn bằng Bash thì hook format/analyze không chạy và diff khó đọc.\n"
              "Dùng Write hoặc Edit cho {path} ({why}).\n"
              "Thật sự cần script: đặt NAPOLEON_ALLOW_BASH_WRITES=1 trước lệnh và nói rõ vì sao.")
+UNTRACKED_SKIP = (".claude/", "docs/napoleon/", "docs/sources/", "reports/")   # harness, tài liệu, báo cáo
+# cấu hình build viết bằng ngôn ngữ code (gradle kotlin, vite/jest…): /stack và thêm thư viện sửa nó ngoài task
+CONFIG_FILE = re.compile(r"(\.gradle\.kts|\.config\.(?:js|cjs|mjs|ts))$")
+DENY_UNTRACKED = ("Chưa có task nào đang làm, nên sửa {path} sẽ không có mốc diff và không qua cổng conform + test.\n"
+                  "Việc nhỏ → python3 .claude/tools/state.py quick \"<việc>\" --files <file> (xem /quick).\n"
+                  "Feature → sửa code ở bước build, sau state.py task start <feature> <id>.\n"
+                  "Người dùng muốn sửa ngoài vòng: đặt NAPOLEON_ALLOW_UNTRACKED_EDITS=1.")
 DENY_STATE = ("state.json chỉ sửa qua .claude/tools/state.py (feature/task/verify/human/followup).\n"
               "Xem: python3 .claude/tools/state.py --help")
 # Chỉ khi grep là đầu một lệnh; gán biến đứng trước (`X=1 grep`) không làm nó thôi là lệnh grep.
@@ -364,6 +374,31 @@ def tool_symbol_grep(inp):
     return (pattern, [path]) if is_code_dir(path) else None
 
 
+def untracked_code_edit(target):
+    """Đường dẫn tương đối của file code dự án sắp bị sửa khi không task nào in_progress, hoặc None."""
+    if not target:
+        return None
+    p = Path(target)
+    full = p if p.is_absolute() else project_dir() / p
+    if full.suffix not in LANG_BY_EXT or CONFIG_FILE.search(full.name):
+        return None
+    full, base = str(full.resolve()), str(project_dir()).rstrip("/") + "/"
+    fold = str.lower if sys.platform == "darwin" else str   # ổ macOS mặc định không phân biệt hoa thường
+    if not fold(full).startswith(fold(base)):
+        return None                            # ngoài dự án
+    rel = full[len(base):]
+    if rel.startswith(UNTRACKED_SKIP) or TMP.search("/" + rel):
+        return None
+    try:
+        data = json.loads((project_dir() / STATE_REL).read_text(encoding="utf-8"))
+        # task bỏ dở của feature đã lùi về spec/plan không mở cửa cho viết code ở bước đó
+        busy = any(f.get("step") == "build" and t.get("status") == "in_progress"
+                   for f in (data.get("features") or {}).values() for t in f.get("tasks") or [])
+    except (ValueError, OSError, AttributeError, TypeError):
+        return None                            # chưa có state, hoặc hỏng: state.py tự báo khi được gọi
+    return None if busy else rel
+
+
 def print_stats(argv):
     root = Path(argv[argv.index("--root") + 1]) if "--root" in argv[:-1] else project_dir()
     d = stats(root)
@@ -416,6 +451,11 @@ def main():
             deny(DENY_STATE, "state-edit", tool=tool)
         if target.endswith(IMPL_REL):
             deny(DENY_IMPL, "impl-edit", tool=tool)
+        rel = untracked_code_edit(inp.get("file_path") or "")
+        if rel and os.environ.get("NAPOLEON_ALLOW_UNTRACKED_EDITS"):
+            log("untracked-edit-allowed", rel, tool)
+        elif rel:
+            deny(DENY_UNTRACKED.format(path=rel), "untracked-edit", rel, tool)
     sys.exit(0)
 
 

@@ -11,5 +11,8 @@ STATE_REL = "docs/napoleon/state.json"
 def force_step(root, name, step):
     p = Path(root) / STATE_REL
     state = json.loads(p.read_text(encoding="utf-8"))
-    state["features"][name]["step"] = step
+    f = state["features"][name]
+    if step == "verify" and f.get("step") != "verify":
+        f["verify_from"] = len(f.get("verify", []))     # như state.py: mỗi lần vào verify là một lượt mới
+    f["step"] = step
     p.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")

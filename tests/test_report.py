@@ -109,6 +109,7 @@ class ReportTest(unittest.TestCase):
     def test_verify_rounds_column(self):
         force_step(self.root, "login", "verify")
         tool("state.py", self.root, "verify", "login", "fail", "--issue", "hardcode")
+        force_step(self.root, "login", "build"); force_step(self.root, "login", "verify")
         tool("state.py", self.root, "verify", "login", "pass")
         m = re.search(r'id="verify".*?</section>', self.render(), re.S)
         self.assertIn("<td>2</td>", m.group(0))

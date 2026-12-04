@@ -275,7 +275,11 @@ class EvidenceTest(Base):
         write(self.root, "docs/napoleon/features/login/verify.md",
               "## Máy\n- [x] a\n- [x] b\n## Verifier\n- [ ] c\n## Người\n- [ ] UI\n- [ ] UI2\n")
         force_step(self.root, "login", "verify")
-        self.st("verify", "login", "fail", "--issue", "nuot-loi"); self.st("verify", "login", "pass")
+        self.st("verify", "login", "fail", "--issue", "nuot-loi")
+        force_step(self.root, "login", "build")
+        write(self.root, "lib/fix.dart", "// sửa lỗi nuot-loi\n"); self.commit("sửa")   # có git: pass sau fail cần code đổi
+        force_step(self.root, "login", "verify")
+        self.st("verify", "login", "pass")
         out = self.gen()
         self.assertIn("login — verify lần 1 fail (nuot-loi), lần 2 pass · máy+verifier 2/3", out)
         self.assertNotIn("người chờ", out.lower())                   # mục Người tuỳ chọn, không đếm như nợ

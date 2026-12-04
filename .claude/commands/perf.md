@@ -14,5 +14,5 @@ argument-hint: <màn hoặc flow>
    Số đo: <dán nguyên output perf.py của ca>
    Săn theo thứ tự trong agent. Không sửa file.
    ```
-6. **Sửa từng thứ một.** Lấy nghi phạm đứng đầu → sửa → chạy `perf.install` → `perf.py <ca>`. Tool báo "tốt hơn" → giữ, commit riêng thay đổi đó. "trong nhiễu" hoặc "tệ hơn" → hoàn lại đúng thay đổi đó, sang nghi phạm kế. Không gộp hai sửa vào một lần đo. Sửa phải đổi kiến trúc, lệch design hoặc thêm thư viện → dừng, hỏi.
+6. **Sửa từng thứ một.** Lấy nghi phạm đứng đầu → `python3 .claude/tools/state.py quick "perf <ca>: <nghi phạm>" --files <file sẽ sửa>` (hook chặn sửa code khi chưa có task) → sửa → chạy `perf.install` → `perf.py <ca>`. Tool báo "tốt hơn" → `state.py task done _quick <id>`, commit riêng thay đổi đó. "trong nhiễu" hoặc "tệ hơn" → hoàn lại đúng thay đổi đó, `state.py task drop _quick <id> "perf: <kết quả perf.py>"`, sang nghi phạm kế. Không gộp hai sửa vào một lần đo. Sửa phải đổi kiến trúc, lệch design hoặc thêm thư viện → dừng, hỏi.
 7. **Kết thúc.** Đạt ngân sách → `perf.py <ca> --save-baseline` làm mốc mới. Ba nghi phạm liên tiếp không cải thiện → dừng, báo cần trace thật (Perfetto/DevTools) và nêu mục "Không đọc được từ code" của agent. In: ca, dòng kết quả trước, dòng kết quả sau, thay đổi nào được giữ, nghi phạm nào chưa thử.
