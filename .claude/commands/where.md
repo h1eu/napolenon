@@ -15,6 +15,6 @@ Lệnh này chỉ báo trạng thái: không sửa gì, không thêm dòng "ph�
    - `python3 .claude/tools/sources.py diff --max-diff-lines 0` (luôn thoát 0) → đọc dòng `== docs/sources: N file · mới A · đổi B · xoá C`; A + B + C > 0 thì in "docs/sources đổi <A+B+C> file → `/sync-docs`". Chưa có `.claude/instructions/project.md` → bỏ qua dòng này.
 5. Thêm đúng một dòng gợi ý lệnh tiếp theo, lấy nhánh đầu tiên khớp:
    - chưa có `docs/napoleon/state.json` → `/start-build`;
-   - có việc `/quick` đang dở → đóng nó: `state.py task done _quick <id>`;
+   - output bước 1 có dòng `việc nhỏ (/quick)` kèm task `in_progress` → đóng nó: `state.py task done _quick <id>`;
    - có feature chưa `done` → `/feature <tên>` của feature cập nhật gần nhất;
-   - không có gì dở → `/feature <tên>` cho feature kế trong `docs/napoleon/features.md`.
+   - không có gì dở → `/feature <tên>` cho feature kế trong `docs/napoleon/features.md`; chưa có file đó hoặc đã hết feature → in `/feature <tên>` để nguyên chỗ trống.
