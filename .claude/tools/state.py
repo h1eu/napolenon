@@ -90,6 +90,7 @@ def migrate(state):
             t.setdefault("base", "")
             t.setdefault("changed", [])
             t.setdefault("test", {})
+            t.setdefault("spans", [])
     state["version"] = VERSION
     return state
 
@@ -410,6 +411,17 @@ def repeated_issues(state):
     return sorted(((t, len(v)) for t, v in seen.items() if len(v) >= REPEAT_AT), key=lambda x: -x[1])
 
 
+def span_now():
+    """Có độ lệch múi giờ: usage.py so mốc này với transcript ghi UTC, kể cả khi đọc ở máy khác múi."""
+    return datetime.now().astimezone().replace(microsecond=0).isoformat()
+
+
+def close_span(task):
+    """Quãng làm việc [start, end] là mốc để usage.py cộng thời gian và token của task."""
+    if task["spans"] and not task["spans"][-1][1]:
+        task["spans"][-1][1] = span_now()
+
+
 def cmd_task(root, a):
     state = load_state(root)
     f = get_feature(state, a.feature)
@@ -418,7 +430,7 @@ def cmd_task(root, a):
         files = [x.strip() for x in (a.files or "").split(",") if x.strip()]
         routes = [x.strip() for x in (a.routes or "").split(",") if x.strip()]
         f["tasks"].append({"id": tid, "title": a.title, "status": "todo", "files": files, "blocker": "",
-                           "commit": "", "checks": {}, "routes": routes, "base": "", "changed": [], "test": {}})
+                           "commit": "", "checks": {}, "routes": routes, "base": "", "changed": [], "test": {}, "spans": []})
         print(tid)
     elif a.action == "done":
         t = get_task(f, a.id)
@@ -453,6 +465,7 @@ def cmd_task(root, a):
             die("task chưa done — sửa rồi chạy lại:\n- " + "\n- ".join(failed))
         t["status"], t["blocker"] = "done", ""
         t["commit"] = git_head(root)
+        close_span(t)
     else:
         t = get_task(f, a.id)
         if a.action == "start":
@@ -460,11 +473,17 @@ def cmd_task(root, a):
             if not t["base"] or t["status"] == "done":
                 t["base"] = git_head(root)
             t["status"], t["blocker"] = "in_progress", ""
+            if not (t["spans"] and not t["spans"][-1][1]):
+                # task khác bỏ dở mà quãng còn mở sẽ ôm token của task này
+                for other in (x for ft in state["features"].values() for x in ft["tasks"]):
+                    close_span(other)
+                t["spans"].append([span_now(), ""])
             if dirty_outside_napoleon(root):
                 print("cảnh báo: cây làm việc còn thay đổi chưa commit — commit task trước để diff của task này không gộp",
                       file=sys.stderr)
         elif a.action == "block":
             t["status"], t["blocker"] = "blocked", a.reason
+            close_span(t)
     f["updated"] = now()
     save_state(root, state)
 

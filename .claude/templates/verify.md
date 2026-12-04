@@ -20,6 +20,7 @@ Ngày: <YYYY-MM-DD>
 - [ ] Mọi yêu cầu ✅
 - [ ] Quy ước không tự động: đạt
 - [ ] API ngoài đã tra doc
+- [ ] Không có code thừa so với spec
 
 ## Săn lỗi
 | # | Mức | Lỗi | file:dòng | Kịch bản hỏng | Xử lý |

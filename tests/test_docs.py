@@ -108,7 +108,7 @@ class DocsTest(unittest.TestCase):
         names = {p.name for p in (C / "tools").glob("*.py")}
         self.assertEqual({"state.py", "conform.py", "audit.py", "report.py", "sources.py", "imports.py",
                           "affected.py", "guard.py", "funcs.py", "globs.py", "cgdb.py", "stack.py", "perf.py",
-                          "implementation.py"}, names)
+                          "implementation.py", "usage.py"}, names)
 
     def test_brief_template_exists(self):
         text = (C / "templates" / "brief.md").read_text(encoding="utf-8")
@@ -191,6 +191,27 @@ class DocsTest(unittest.TestCase):
         self.assertIn("routes.md", (C / "skills/architecture-interview/SKILL.md").read_text(encoding="utf-8"))
         self.assertIn("implementation.md", (C / "skills/napoleon-core/SKILL.md").read_text(encoding="utf-8"))
         self.assertTrue((C / "templates/routes.md").exists())
+
+    def test_least_code_ladder_has_a_gate(self):
+        """Thang viết ít chỉ là chữ nếu verifier không soi: quy tắc, bước build và ô verify phải cùng có."""
+        claude = (C / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("Viết ít nhất mà đủ", claude)
+        self.assertIn("ngoài spec", claude)
+        self.assertIn("Viết ít nhất mà đủ", (C / "skills/feature-loop/SKILL.md").read_text(encoding="utf-8"))
+        verifier = (C / "agents/verifier.md").read_text(encoding="utf-8")
+        self.assertGreaterEqual(verifier.count("Code thừa"), 2, "verifier cần bước soi và dòng trả về")
+        step = next(l for l in verifier.splitlines() if "Code thừa:" in l and l[0].isdigit())
+        for required in ("architecture.md", "conventions.md"):
+            self.assertIn(required, step, "thứ kiến trúc/quy ước đòi (vd XxxManager) không được tính là thừa")
+        verify = (C / "templates/verify.md").read_text(encoding="utf-8")
+        box = verify.index("code thừa")
+        self.assertLess(verify.index("## Verifier"), box)
+        self.assertLess(box, verify.index("## Săn lỗi"), "ô code thừa phải nằm ngoài mục Người để chặn done")
+
+    def test_closing_line_rule(self):
+        claude = (C / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("Báo xong kèm phần chưa làm", claude)
+        self.assertIn("chưa kiểm", claude)
 
 
 if __name__ == "__main__":

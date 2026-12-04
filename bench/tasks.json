@@ -1,0 +1,14 @@
+[
+  {
+    "id": "logout",
+    "prompt": "Thêm đăng xuất cho màn login: sau khi đăng xuất thì không còn người dùng hiện tại."
+  },
+  {
+    "id": "session-repo",
+    "prompt": "Thêm chỗ giữ phiên đăng nhập: lưu người dùng hiện tại, xoá khi cần, và để phần login dùng nó thay vì tự giữ."
+  },
+  {
+    "id": "display-name",
+    "prompt": "Người dùng cần có tên hiển thị. Tên rỗng hoặc chỉ có khoảng trắng thì hiển thị id thay thế."
+  }
+]

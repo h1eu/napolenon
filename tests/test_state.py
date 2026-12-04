@@ -74,6 +74,58 @@ class StateTest(unittest.TestCase):
         t = state_of(self.root)["features"]["login"]["tasks"][0]
         self.assertEqual((t["status"], t["blocker"]), ("done", ""))
 
+    def test_task_spans_record_work_windows(self):
+        run(self.root, "feature", "add", "login")
+        tid = run(self.root, "task", "add", "login", "a").stdout.strip()
+        task = lambda: state_of(self.root)["features"]["login"]["tasks"][0]
+        self.assertEqual(task()["spans"], [])
+        run(self.root, "task", "start", "login", tid)
+        run(self.root, "task", "start", "login", tid)          # gọi lại không mở quãng thứ hai
+        self.assertEqual(len(task()["spans"]), 1)
+        self.assertEqual(task()["spans"][0][1], "")
+        run(self.root, "task", "done", "login", tid, "--skip-tests", "--skip-conform")
+        start, end = task()["spans"][0]
+        self.assertTrue(start and end and start <= end)
+        run(self.root, "task", "start", "login", tid)          # mở lại task đã done → quãng mới
+        run(self.root, "task", "block", "login", tid, "chờ API")
+        self.assertEqual(len(task()["spans"]), 2)
+        self.assertTrue(task()["spans"][1][1], "block phải đóng quãng: thời gian chờ không tính là làm")
+
+    def test_starting_another_task_closes_the_open_span(self):
+        """Task bỏ dở mà quãng còn mở sẽ ôm token của mọi task làm sau nó."""
+        run(self.root, "feature", "add", "login")
+        run(self.root, "feature", "add", "profile")
+        t1 = run(self.root, "task", "add", "login", "a").stdout.strip()
+        t2 = run(self.root, "task", "add", "profile", "b").stdout.strip()
+        run(self.root, "task", "start", "login", t1)
+        run(self.root, "task", "start", "profile", t2)
+        feats = state_of(self.root)["features"]
+        self.assertTrue(feats["login"]["tasks"][0]["spans"][0][1])
+        self.assertEqual(feats["login"]["tasks"][0]["status"], "in_progress")   # chỉ đóng quãng, không đổi trạng thái
+        self.assertEqual(feats["profile"]["tasks"][0]["spans"][0][1], "")
+
+    def test_span_timestamps_carry_utc_offset(self):
+        run(self.root, "feature", "add", "login")
+        tid = run(self.root, "task", "add", "login", "a").stdout.strip()
+        run(self.root, "task", "start", "login", tid)
+        self.assertRegex(state_of(self.root)["features"]["login"]["tasks"][0]["spans"][0][0], r"[+-]\d\d:\d\d$")
+
+    def test_task_done_without_start_has_no_span(self):
+        run(self.root, "feature", "add", "login")
+        tid = run(self.root, "task", "add", "login", "a").stdout.strip()
+        run(self.root, "task", "done", "login", tid, "--skip-tests", "--skip-conform")
+        self.assertEqual(state_of(self.root)["features"]["login"]["tasks"][0]["spans"], [])
+
+    def test_old_state_without_spans_still_works(self):
+        run(self.root, "feature", "add", "login")
+        tid = run(self.root, "task", "add", "login", "a").stdout.strip()
+        p = self.root / "docs/napoleon/state.json"
+        st = json.loads(p.read_text())
+        del st["features"]["login"]["tasks"][0]["spans"]
+        p.write_text(json.dumps(st))
+        self.assertEqual(run(self.root, "task", "start", "login", tid).returncode, 0)
+        self.assertEqual(len(state_of(self.root)["features"]["login"]["tasks"][0]["spans"]), 1)
+
     def test_task_unknown_id(self):
         run(self.root, "feature", "add", "login")
         self.assertEqual(run(self.root, "task", "start", "login", "9").returncode, 1)

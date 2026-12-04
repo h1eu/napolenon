@@ -21,6 +21,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import audit  # noqa: E402
 import guard  # noqa: E402
+import usage  # noqa: E402
 from cgdb import DB_REL, open_db  # noqa: E402
 
 STATE_REL = Path("docs/napoleon/state.json")
@@ -185,6 +186,21 @@ def render_verify(vc, state):
     return "<table><tr><th>Feature</th><th>Máy + verifier</th><th>Lần verify</th></tr>" + rows + "</table>"
 
 
+def render_effort(rows, has_transcripts):
+    if not rows:
+        return f'<p class="muted">{NO_DATA} — chưa task nào có quãng start/done</p>'
+    tok = lambda r, k: r["tokens"][k] if r["tokens"] else ""
+    body = stat("effort-time", "từ start tới done", usage.fmt_duration(sum(r["seconds"] for r in rows)))
+    if has_transcripts:
+        body += stat("effort-out", "token ra", sum(r["tokens"]["out"] for r in rows))
+    else:
+        body += f'<p class="muted">token: {NO_DATA} — không thấy transcript Claude Code của dự án trên máy này</p>'
+    return body + ("<table><tr><th>Feature</th><th>Task</th><th>Thời gian</th><th>Token ra</th><th>Token vào</th>"
+                   "<th>Đọc cache</th></tr>") + "".join(
+        f"<tr><td>{esc(r['feature'])}</td><td>#{r['id']} {esc(r['title'])}</td><td>{usage.fmt_duration(r['seconds'])}</td>"
+        f"<td>{tok(r, 'out')}</td><td>{tok(r, 'in')}</td><td>{tok(r, 'cache')}</td></tr>" for r in rows) + "</table>"
+
+
 def render_followups(state):
     fu = (state or {}).get("followups", [])
     if not fu:
@@ -236,6 +252,10 @@ def build(root):
     except Exception:  # audit lỗi không được làm hỏng cả báo cáo; mục Audit ghi "không có dữ liệu"
         a = None
     cg = codegraph_stats(root, recognized=bool(a and a["source"] == "codegraph"))
+    try:
+        effort = usage.by_task(root)
+    except Exception:  # đọc transcript ngoài repo; hỏng thì mục này ghi "không có dữ liệu", các mục khác vẫn ra
+        effort = ([], False)
     gen = datetime.now().strftime("%Y-%m-%d %H:%M")
     parts = [
         "<!doctype html><html lang='vi'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
@@ -243,6 +263,8 @@ def build(root):
         f"<h1>Roadmap</h1><p class='muted'>sinh lúc {gen} bởi report.py — mọi số đều từ dữ liệu repo</p>",
         section("features", "Feature", render_features(state), "docs/napoleon/state.json"),
         section("tasks", "Task", render_tasks(state), "docs/napoleon/state.json"),
+        section("effort", "Công sức theo task", render_effort(*effort),
+                "state.json (quãng task start → done, gồm cả lúc chờ người) + transcript Claude Code trên máy này"),
         section("commits", "Commit", render_commits(log, state), "git log"),
         section("codegraph", "Codegraph", render_codegraph(cg), ".codegraph/codegraph.db"),
         section("verify", "Verify", render_verify(vc, state), "docs/napoleon/features/*/verify.md + state.json"),

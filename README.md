@@ -138,6 +138,8 @@ Nằm trong [`.claude/CLAUDE.md`](.claude/CLAUDE.md), dưới 100 dòng, luôn n
 | Tìm trước, viết sau — không tạo bản thứ hai của thứ đã có trong `core/` | bước build gọi `codegraph_search`; verifier có mục "Code trùng" |
 | Comment chỉ cho "vì sao" | `conform.py` rule `max-comment-ratio` |
 | Quy ước chung của bạn áp mọi dự án, không hỏi lại | khối "Chung" trong `templates/conventions.md` copy nguyên văn vào mỗi dự án; `/start-build` chỉ hỏi bổ sung |
+| Viết ít nhất mà đủ: codebase → thư viện chuẩn → thư viện đã cài → một dòng → tối thiểu; không thêm gì ngoài spec | bước build của `feature-loop`; verifier có mục "Code thừa"; ô "Không có code thừa so với spec" trong `verify.md` chặn `done` |
+| Báo xong kèm phần chưa làm: đã bỏ qua gì, chưa kiểm gì, rủi ro nào | `CLAUDE.md`; chưa có chỗ chặn bằng máy |
 | Thiết kế là luật (kiến trúc lẫn UI); muốn lệch → hỏi → ADR | `architecture.md`, `module-map.md`, mục "Design nguồn" trong spec; `audit.py` bắt vượt ranh giới; verifier đối chiếu design |
 | Mơ hồ → hỏi một câu trắc nghiệm, dừng chờ | mọi skill; không có đường "tự quyết" |
 | Một nguồn sự thật cho state dùng ở ≥ 2 nơi; nơi khác quan sát | bảng "Nguồn sự thật dùng chung" trong `architecture.md`, chốt ở `/start-build`; verifier kiểm |
@@ -166,13 +168,14 @@ Trong repo này:
 │   └── using-codegraph/      câu hỏi → tool
 ├── agents/                   verifier.md (đối chiếu spec) · bug-hunter.md (săn lỗi vận hành) · perf-hunter.md (tìm nguyên nhân giật)
 ├── tools/                    state.py conform.py audit.py affected.py stack.py perf.py report.py implementation.py sources.py
-│                             guard.py (hook) + funcs.py globs.py cgdb.py imports.py + 3 hook .sh
+│                             usage.py + guard.py (hook) + funcs.py globs.py cgdb.py imports.py + 3 hook .sh
 ├── templates/                khuôn cho mọi file sinh ra
 ├── instructions/             (trống) /start-build sinh
 └── rules/                    (trống) /setup-agents sinh
 .mcp.json                     codegraph + context7
 install.sh
 tests/                        unittest + bash + smoke.md
+bench/                        bench.py + tasks.json: so agent có và không có napoleon
 docs/superpowers/             spec và plan của chính bộ này
 ```
 
@@ -213,7 +216,7 @@ python3 .claude/tools/state.py followup add <feature> "<việc>" [--source ADR-0
 python3 .claude/tools/state.py session note <feature> "<ghi chú>"
 ```
 
-Ghi `docs/napoleon/state.json` atomic; `session note` append `journal.md`. Tên feature `[a-z0-9-]`. State cũ (version 1) đọc được, tự nâng lên version 2 khi ghi.
+Ghi `docs/napoleon/state.json` atomic; `session note` append `journal.md`. Tên feature `[a-z0-9-]`. State cũ (version 1) đọc được, tự nâng lên version 2 khi ghi. Mỗi task giữ `spans`: `task start` mở một quãng, `task done` và `task block` đóng nó; `usage.py` cộng thời gian và token theo các quãng này.
 
 `task done` là cổng: chạy `conform.py --files <file của task>` rồi test theo diff (`affected.py`), trượt thì task giữ nguyên trạng thái và in lý do. Xong thì lưu sha HEAD làm mốc diff cho task sau. `--skip-*` ghi thẳng lý do vào `state.json` và hiện trong `/report`.
 Conform không chạy được hoặc quá giờ cũng tính là trượt.
@@ -292,6 +295,18 @@ File đổi (git diff + file chưa track) → ai import chúng bắc cầu → f
 Sinh `reports/roadmap.html` một file, không CDN. Nguồn: `state.json`, `git log`, codegraph, `verify.md`, `audit.py`. Mỗi bảng có dòng "nguồn: …"; thiếu nguồn → "không có dữ liệu". Muốn thêm số → sửa `report.py`, không sửa HTML.
 Mục Verify đếm "máy + verifier" (ô mục Người không tính), kèm số lần verify mỗi feature; mục "Việc hẹn lại" liệt kê followup đang mở kèm mức.
 
+Mục "Công sức theo task" lấy từ `usage.py`.
+
+### `usage.py`
+
+```bash
+python3 .claude/tools/usage.py
+```
+
+Thời gian và token của từng task. Thời gian là tổng các quãng `task start` → `task done`/`block` trong `state.json`, nên gồm cả lúc chờ người. Token cộng từ transcript Claude Code của dự án (`~/.claude/projects/…`, kể cả subagent) rơi vào các quãng đó: token ra, token vào (gồm ghi cache), đọc cache. Mỗi message đếm một lần. Transcript chỉ có trên máy đã chạy phiên; không thấy thì ghi "không có dữ liệu", không ghi 0. Không quy ra tiền.
+
+Giới hạn, vì token gán theo khung giờ chứ không theo phiên: phiên khác chạy cùng lúc trong dự án cũng được cộng vào task; phiên mở từ thư mục con của dự án không được tính (worktree dưới `.claude/worktrees/` thì có); `state.json` mang sang máy khác thì token là của máy đang đọc; task `done` mà chưa `start` không có quãng nên không hiện. `task start` một task sẽ đóng quãng còn mở của task khác.
+
 ### `implementation.py`
 
 Sinh `docs/napoleon/implementation.md`: Tổng quan, Task, Thay đổi theo task, Test và bằng chứng, Route và màn, Nguồn sự thật, Logic tái dùng, Quyết định và việc hẹn lại. `state.py` gọi lại sau mỗi lần ghi nên file nằm trong commit của task; hook `guard.py` chặn sửa tay. `task add --routes /a,/b` gắn route cho task; `routes.md` (template `.claude/templates/routes.md`) khai route → màn, `route_pattern` trong `toolchain.json` (regex một nhóm bắt) tìm route trong code mà `routes.md` chưa khai. Sha của task trong file chậm một nhịp: bản trong commit của chính task ghi "commit kế tiếp", sha thật hiện ở lần ghi state sau; `/where` và `/report` làm mới.
@@ -343,7 +358,17 @@ Quy ước có hai tầng:
 tests/run.sh
 ```
 
-Chạy unittest (stdlib) cho 7 tool (`state`, `conform`, `audit`, `affected`, `stack`, `report`, `funcs`) + `test_docs.py` (frontmatter, độ dài, dấu generated, YAML-safe, nhãn quy ước, agent khai đủ tool MCP) + bash test cho hooks (gồm `guard.py`) và `install.sh`. Fixture: `tests/fixtures/flutter_mini` (6 file Dart, mỗi loại rule một vi phạm, một cycle) và DB codegraph giả.
+Chạy unittest (stdlib) cho 8 tool (`state`, `conform`, `audit`, `affected`, `stack`, `report`, `funcs`, `usage`) và `bench/bench.py` (với agent giả) + `test_docs.py` (frontmatter, độ dài, dấu generated, YAML-safe, nhãn quy ước, agent khai đủ tool MCP) + bash test cho hooks (gồm `guard.py`) và `install.sh`. Fixture: `tests/fixtures/flutter_mini` (6 file Dart, mỗi loại rule một vi phạm, một cycle) và DB codegraph giả.
+
+So hành vi agent khi có và không có napoleon (tốn token thật, cần `claude` trong PATH):
+
+```bash
+bench/bench.py --runs 3
+```
+
+Mỗi đề trong `bench/tasks.json` chạy trên bản sao `flutter_mini` ở hai nhánh: `tran` (chỉ fixture) và `napoleon` (`install.sh` + `rules.json`; chưa `/start-build`, chưa `codegraph init`). Cả hai đo bằng một thước: dòng thêm trong `lib/` và `test/`, vi phạm `conform.py` mới so với trước khi chạy, chi phí, lượt, thời gian và token ra do `claude -p --output-format json` báo. In trung vị, ghi mọi lần chạy vào `reports/bench.json`; lần lỗi được liệt kê, không tính vào trung vị, và lần không đổi file nào trong `lib/` hay `test/` cũng là lỗi. Đề được nối thêm câu "không hỏi lại" vì `-p` không có ai trả lời. Chưa chấm đúng sai của code sinh ra. `acceptEdits` không cho agent chạy Bash, nên nhánh napoleon không gọi được `state.py` hay test; cả hai nhánh đều thừa hưởng plugin và cấu hình trong `~/.claude` của máy.
+
+Không có `claude` dòng lệnh đã đăng nhập thì chạy tay: `bench/bench.py --prepare DIR` dựng sẵn hai nhánh (DIR phải nằm ngoài repo này, không thì nhánh `tran` thừa hưởng `CLAUDE.md` của napoleon), mở một phiên Claude Code ở mỗi thư mục với cùng một đề, rồi `bench/bench.py --measure DIR`. Cách này không có số chi phí, lượt, thời gian. Fixture chưa khai `flutter_bloc` trong `pubspec.yaml` nên agent ở cả hai nhánh không chạy được analyze hay test.
 
 Quy ước khi sửa bộ:
 - Test trước, code sau. Mọi tool, hook, install đều có test chạy được không cần codegraph thật.

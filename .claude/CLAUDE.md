@@ -17,10 +17,12 @@ Napoleon bổ sung cho superpowers phần **riêng của từng dự án**: ki�
 - **Đóng task bằng `state.py task done`.** Lệnh tự chạy `conform.py` + test theo diff; trượt thì task không done. Không tự tuyên bố xong.
 - **Số liệu chỉ qua tool.** `audit.py`, `conform.py`, `report.py`. Không gõ tay con số vào báo cáo. Muốn thêm số → sửa tool.
 - **Không nhảy bước feature.** spec → plan → build → verify → done. verify fail → `state.py verify <tên> fail --issue <nhãn>` rồi về build.
+- **Báo xong kèm phần chưa làm.** Cuối mỗi lần báo xong: một hai dòng nêu đã bỏ qua gì, chưa kiểm gì, rủi ro nào. Không có thì ghi "không".
 - **Trả lời tiếng Việt.** Tên file, lệnh, code tiếng Anh.
 
 ## Quy tắc code
 - **Tìm trước, viết sau.** Trước khi tạo hàm/widget/class mới: `codegraph_search` tên gần giống và xem `core/`/`common/`. Có rồi → dùng hoặc mở rộng, không tạo bản thứ hai.
+- **Viết ít nhất mà đủ.** Dừng ở bậc đầu tiên giải trọn việc: đã có trong codebase → thư viện chuẩn hoặc nền tảng → thư viện đã cài (`stack.md`) → một dòng đọc được → code tối thiểu. Không option, wrapper, abstraction "để sau" ngoài spec. Không cắt: validate ở biên, xử lý lỗi, bảo mật, accessibility, yêu cầu trong spec.
 - **Comment chỉ cho "vì sao".** Không banner, không docstring lặp tên hàm, không giải thích code hiển nhiên. `conform.py` bắt tỉ lệ comment.
 - **Thiết kế là luật.** `instructions/architecture.md`, `module-map.md` và design UI (Figma/ảnh) không tự lệch, không tự thêm bớt. Muốn lệch → hỏi, được duyệt → ADR; việc ADR hẹn làm sau → `state.py followup add`.
 - **Mơ hồ → hỏi.** Một câu trắc nghiệm, dừng chờ. Không chọn hộ rồi báo sau.
@@ -50,6 +52,7 @@ Napoleon bổ sung cho superpowers phần **riêng của từng dự án**: ki�
 - `python3 .claude/tools/perf.py <ca>` — khung rớt/FPS của một thao tác trên máy Android thật; `--save-baseline` ghi mốc để so.
 - `python3 .claude/tools/sources.py diff` — `docs/sources/` đổi gì so với mốc, harness trích dẫn ở đâu.
 - `python3 .claude/tools/report.py` — roadmap.html.
+- `python3 .claude/tools/usage.py` — thời gian và token theo task, từ quãng `task start`/`done` và transcript Claude Code trên máy này.
 - `python3 .claude/tools/implementation.py` — bảng task/file đổi/test/route/nguồn sự thật → `docs/napoleon/implementation.md`; `state.py` tự gọi sau mỗi lần ghi, không sửa tay.
 
 ## Khi viết agent/skill/rule cho dự án

@@ -74,4 +74,5 @@ Từ `templates/verify.md`. Bốn heading cố định `## Máy`, `## Verifier`,
 - Không bỏ lớp 2 hay 2b vì "feature nhỏ".
 - Không tick ô "Săn lỗi" khi còn lỗi nặng chưa có test tái hiện.
 - Không sửa test để xanh.
+- Không tick ô "Không có code thừa" khi verifier còn ghi `file:dòng` ở dòng "Code thừa": xoá phần thừa, hoặc hỏi người dùng nếu cho là verifier bắt nhầm.
 - Không tick ô `perf.py` khi tool chưa thoát 0 trên bản release, và không nới ngưỡng của ca để qua.
