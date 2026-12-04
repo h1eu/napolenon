@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chọn test cần chạy cho một thay đổi: file nào đổi → ai import chúng (bắc cầu) → test nào chạm tới.
 
-  affected.py [--root DIR] [--base REF] [--files a,b] [--json] [--max-ratio 0.6]
+  affected.py [--root DIR] [--base REF] [--files a,b | a b …] [--json] [--max-ratio 0.6]
 
 In ra lệnh chạy test (theo toolchain.json) và lý do. Không có git, không chắc, hoặc diện ảnh hưởng
 quá rộng → in lệnh chạy toàn bộ. Dùng sau mỗi task; bước verify vẫn chạy toàn bộ.
@@ -111,6 +111,11 @@ def plan(root, base, files_arg, max_ratio):
 
     files, rev = dependents(root)
     known = set(files)
+    # .claude/, build/… nằm ngoài đồ thị: đó là harness hoặc file sinh, test của app không import chúng
+    outside = audit.SKIP_DIRS - KEEP_DIRS
+    changed = [c for c in changed if not outside & set(Path(c).parts[:-1])]
+    if not changed:
+        return {"mode": "some", "tests": [], "reason": "chỉ đổi file ngoài code app (.claude/, build/…)", "command": ""}
     unknown = [c for c in changed if c not in known and Path(c).suffix in audit.LANG_BY_EXT]
     if unknown:
         return whole(f"{unknown[0]} chưa có trong đồ thị import (file mới hoặc ngoài phạm vi)")
@@ -122,6 +127,9 @@ def plan(root, base, files_arg, max_ratio):
     if all_tests and len(tests) > len(all_tests) * max_ratio:
         return whole(f"{len(tests)}/{len(all_tests)} file test bị ảnh hưởng (> {int(max_ratio * 100)}%)")
     if not tests:
+        hub = next((c for c in changed if any(match(c, h) for h in tc.get("affected_hubs", []))), None)
+        if hub:
+            return whole(f"{hub} là hub mà không test nào import nó")
         return {"mode": "some", "tests": [], "reason": f"{len(changed)} file đổi, không test nào chạm tới", "command": ""}
     return {"mode": "some", "tests": tests, "reason": f"{len(changed)} file đổi → {len(tests)}/{len(all_tests)} file test",
             "command": one_cmd.replace("{files}", " ".join(shlex.quote(t) for t in tests))}
@@ -131,11 +139,13 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--root", default=".")
     p.add_argument("--base", default="HEAD", help="mốc git để so (mặc định HEAD: mọi thay đổi chưa commit)")
-    p.add_argument("--files", help="dùng danh sách này thay cho git diff")
+    p.add_argument("--files", help="dùng danh sách này (ngăn bằng dấu phẩy) thay cho git diff")
+    p.add_argument("paths", nargs="*", help="như --files, mỗi file một đối số")
     p.add_argument("--max-ratio", type=float, default=0.6)
     p.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
-    d = plan(Path(a.root).resolve(), a.base, a.files, a.max_ratio)
+    files = ",".join([a.files or "", *a.paths]) if a.files is not None or a.paths else None
+    d = plan(Path(a.root).resolve(), a.base, files, a.max_ratio)
     if a.json:
         print(json.dumps(d, ensure_ascii=False, indent=2))
         return

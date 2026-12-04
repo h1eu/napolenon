@@ -234,6 +234,34 @@ class StackTest(unittest.TestCase):
         self.assertIn("pubspec.yaml", r.stdout)
         self.assertIn("/stack", r.stdout)
 
+    def test_two_libraries_for_one_role_are_reported(self):
+        self.write("pubspec.yaml", PUBSPEC.replace("  dio: ^5.4.0 # HTTP\n", "  dio: ^5.4.0\n  http: ^1.2.0\n"))
+        r = self.run_tool()
+        self.assertIn("trùng vai trò: HTTP (dio, http)", r.stdout)
+        text = (self.root / "docs/napoleon/stack.md").read_text(encoding="utf-8")
+        self.assertIn("### Trùng vai trò", text)
+        self.assertIn("| HTTP | `dio`, `http` |", text)
+        self.assertEqual(self.data()["sections"][0]["duplicates"], [["HTTP", ["dio", "http"]]])
+
+    def test_same_family_dev_and_companions_are_not_duplicates(self):
+        self.write("pubspec.yaml", "name: a\ndependencies:\n  bloc: ^8.0.0\n  flutter_bloc: ^8.0.0\n  hive: ^2.0.0\n"
+                                   "  hive_flutter: ^1.0.0\n  retrofit: ^4.0.0\n  dio: ^5.0.0\n"
+                                   "dev_dependencies:\n  mocktail: ^1.0.0\n  mockito: ^5.0.0\n")
+        r = self.run_tool()
+        self.assertNotIn("trùng vai trò", r.stdout)
+        self.assertNotIn("Trùng vai trò", (self.root / "docs/napoleon/stack.md").read_text(encoding="utf-8"))
+        self.write("package.json", json.dumps({"dependencies": {"redux": "^5", "@reduxjs/toolkit": "^2"}}))
+        self.assertNotIn("trùng vai trò", self.run_tool().stdout)
+        self.write("package.json", json.dumps({"dependencies": {"redux": "^5", "zustand": "^4"}}))
+        self.assertIn("trùng vai trò: state (redux, zustand)", self.run_tool().stdout)
+
+    def test_duplicate_line_names_one_package_per_family(self):
+        self.write("pubspec.yaml", "name: a\ndependencies:\n  bloc: ^8.0.0\n  flutter_bloc: ^8.0.0\n  provider: ^6.0.0\n"
+                                   "  hive: ^2.0.0\n  hive_flutter: ^1.0.0\n  shared_preferences: ^2.0.0\n")
+        out = self.run_tool().stdout
+        self.assertIn("trùng vai trò: state management (bloc, provider)", out)
+        self.assertNotIn("key-value", out)          # hộp dữ liệu và cài đặt nhỏ là hai việc, hay dùng chung
+
     def test_empty_project(self):
         r = self.run_tool()
         self.assertEqual(r.returncode, 0, r.stderr)

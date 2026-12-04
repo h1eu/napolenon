@@ -28,6 +28,7 @@ Một câu trả lời cần nhiều bước → bắt đầu bằng `explore`, 
 ## Tool chưa thấy, hoặc đang ở Bash
 - Tool `mcp__codegraph__*` chưa có trong danh sách → nạp một lần: ToolSearch `select:mcp__codegraph__codegraph_search,mcp__codegraph__codegraph_callers,mcp__codegraph__codegraph_impact`.
 - Chỉ cần biết symbol định nghĩa ở đâu → Bash `codegraph query <tên>`.
+- Không có tool MCP (subagent, script) → Bash `codegraph callers|callees|impact <symbol>`, `codegraph explore <câu hỏi>`, `codegraph node <tên>` cho cùng kết quả (codegraph 1.x; bản cũ chỉ có `query`, `context`, `files`).
 
 ## Cổng chặn grep
 `guard.py` từ chối `grep -r`/`rg`/tool Grep khi mẫu tìm là đúng một tên symbol có trong index và phạm vi là thư mục code. Lời chặn mang sẵn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng tên đó xuất hiện. Đọc nó rồi làm tiếp, không grep lại. Không có lối thoát cho việc này. Mẫu regex, nhiều tên, hoặc grep trong một file cụ thể vốn không bị chặn.
@@ -36,7 +37,8 @@ Một câu trả lời cần nhiều bước → bắt đầu bằng `explore`, 
 ```bash
 codegraph status
 ```
-- Chưa có index → `codegraph init` (một lần cho mỗi repo).
+- Chưa có index → `codegraph init -i` (một lần cho mỗi repo; `init` trần chỉ tạo DB rỗng).
+- Có `.codegraph/` mà `Files: 0`, truy vấn nào cũng rỗng → `codegraph index`. Lúc này `status` vẫn báo "up to date", đừng tin dòng đó.
 - "stale"/có file chưa index → `codegraph sync`.
 - Báo DB bị khoá → `codegraph unlock` rồi thử lại.
 

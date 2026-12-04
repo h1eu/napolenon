@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from state import SOURCES_REL, STATE_REL, empty_sources, sources_manifest  # noqa: E402
+from state import QUICK, SOURCES_REL, STATE_REL, empty_sources, sources_manifest  # noqa: E402
 
 REF_GLOBS = [
     (".claude/instructions", "**/*.md"),
@@ -69,7 +69,7 @@ def find_references(root, paths):
 def open_features(state):
     out = []
     for name, f in (state or {}).get("features", {}).items():
-        if f.get("step") != "done":
+        if f.get("step") != "done" and name != QUICK:
             cur = [t for t in f.get("tasks", []) if t.get("status") == "in_progress"]
             out.append({"name": name, "step": f.get("step"), "in_progress": cur[0]["title"] if cur else ""})
     return out

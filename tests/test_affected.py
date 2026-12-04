@@ -86,6 +86,15 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(d["mode"], "all")
         self.assertIn("chưa có trong đồ thị", d["reason"])
 
+    def test_harness_files_are_not_app_code(self):
+        # vừa cài napoleon, chưa commit: .claude/tools/*.py không phải code app, không được đẩy sang chạy toàn bộ
+        d = self.run_tool("--files", ".claude/tools/affected.py,lib/features/b/b.dart")
+        self.assertEqual(d["mode"], "some")
+        self.assertEqual(d["tests"], ["test/b_test.dart"])
+        d = self.run_tool("--files", ".claude/tools/affected.py")
+        self.assertEqual((d["mode"], d["tests"]), ("some", []))
+        self.assertIn("ngoài code app", d["reason"])
+
     def test_non_source_change_has_no_tests(self):
         d = self.run_tool("--files", "README.md")
         self.assertEqual(d["mode"], "some")
@@ -149,6 +158,20 @@ class AffectedTest(unittest.TestCase):
         self.write(".claude/instructions/toolchain.json", json.dumps(dict(TOOLCHAIN, affected_hubs=["lib/router.dart"])))
         d = self.run_tool("--files", "lib/router.dart", "--max-ratio", "1")
         self.assertEqual(d["tests"], ["test/app_test.dart"])
+
+    def test_changing_a_hub_no_test_imports_runs_everything(self):
+        """Hub nối cả app; sửa nó mà đáp "không test nào chạm tới" là bỏ lọt đúng chỗ rủi ro nhất."""
+        self.write("lib/router.dart", "import 'package:app/features/b/b.dart';\n")
+        self.write(".claude/instructions/toolchain.json", json.dumps(dict(TOOLCHAIN, affected_hubs=["lib/router.dart"])))
+        d = self.run_tool("--files", "lib/router.dart", "--max-ratio", "1")
+        self.assertEqual(d["mode"], "all")
+        self.assertIn("lib/router.dart là hub", d["reason"])
+
+    def test_files_can_be_given_as_plain_arguments(self):
+        d = self.run_tool("lib/features/b/b.dart", "--max-ratio", "1")
+        self.assertEqual(d["tests"], ["test/b_test.dart"])
+        d = self.run_tool("--files", "lib/features/b/b.dart", "lib/features/b/b.dart", "--max-ratio", "1")
+        self.assertEqual(d["tests"], ["test/b_test.dart"])
 
     def test_text_output_lists_tests_and_command(self):
         r = subprocess.run([sys.executable, str(TOOL), "--root", str(self.root),

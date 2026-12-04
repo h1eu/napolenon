@@ -263,8 +263,9 @@ def _read_graph(root, con):
             if name.startswith("package:"):
                 if pkg and name[len("package:"):].split("/")[0] == pkg:
                     continue                        # package nội bộ của chính dự án
-            elif name.startswith(".") or "/" in name or name.split(".")[0] in roots:
-                continue                            # import theo đường dẫn hoặc package nội bộ
+            elif name.startswith(".") or "/" in name or name.split(".")[0] in roots \
+                    or Path(name).suffix in LANG_BY_EXT:
+                continue                            # import theo đường dẫn (kể cả file cùng thư mục) hoặc package nội bộ
             external[external_key(name)] += 1
     return nodes, raw, dict(external)
 
@@ -362,7 +363,7 @@ def collect(root, source="auto", module_depth=2):
         used = "codegraph" if data else None
     if data is None:
         if source == "codegraph":
-            print("không đọc được codegraph.db — dùng --source scan hoặc chạy: codegraph init", file=sys.stderr)
+            print("không đọc được codegraph.db — dùng --source scan hoặc chạy: codegraph init -i", file=sys.stderr)
             sys.exit(2)
         files, edges, external, notes, unreliable = edges_from_scan(root)
         used = "scan"

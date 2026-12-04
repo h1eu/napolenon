@@ -49,7 +49,7 @@ Khối **Chung** là của napoleon, áp mọi dự án — sửa ở repo napol
 
 ### Thiết kế và hỏi
 - `architecture.md`, `module-map.md`, design UI nguồn là luật. Lệch → hỏi → ADR; việc ADR hẹn làm sau → `state.py followup add`. `[tay]`
-- Mơ hồ → một câu hỏi trắc nghiệm, dừng chờ. Không chọn hộ. `[tay]`
+- Mơ hồ → phân loại: kỹ thuật, đảo ngược được thì tự quyết và ghi vào mục "Tự quyết" của spec; khó đảo ngược hoặc sản phẩm/UX thì một câu hỏi trắc nghiệm, dừng chờ. `[tay]`
 - API thư viện ngoài → tra context7, pin version. `[tay]`
 
 ## Theo stack

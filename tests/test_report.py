@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / ".claude" / "tools"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from steps import force_step  # noqa: E402
 FIX = ROOT / "tests" / "fixtures" / "flutter_mini"
 
 
@@ -24,6 +26,7 @@ class ReportTest(unittest.TestCase):
         tool("state.py", self.root, "init")
         tool("state.py", self.root, "feature", "add", "login")
         tool("state.py", self.root, "feature", "add", "profile")
+        force_step(self.root, "login", "build")      # báo cáo đọc số; thứ tự bước do test_state kiểm
         for t in ("A", "B", "C"):
             tool("state.py", self.root, "task", "add", "login", t)
         for i in ("1", "2", "3"):
@@ -51,6 +54,19 @@ class ReportTest(unittest.TestCase):
         self.assertRegex(html, r'data-stat="features">2<')
         self.assertRegex(html, r'data-stat="tasks-done">3<')
         self.assertRegex(html, r'data-stat="tasks-total">4<')
+
+    def test_quick_tasks_count_as_tasks_not_as_a_feature(self):
+        tool("state.py", self.root, "quick", "sửa chữ nút")
+        html = self.render()
+        self.assertRegex(html, r'data-stat="features">2<')
+        self.assertRegex(html, r'data-stat="tasks-total">5<')
+        self.assertNotIn("<td>_quick</td><td><span class='badge'>", html)      # bảng Feature; bảng thời gian theo task vẫn có
+
+    def test_dropped_task_counted_apart(self):
+        tool("state.py", self.root, "task", "drop", "profile", "1", "trùng với login")
+        html = self.render()
+        self.assertRegex(html, r'data-stat="tasks-total">3<')
+        self.assertRegex(html, r'data-stat="tasks-dropped">1<')
 
     def test_no_git_repo(self):
         html = self.render()
@@ -91,6 +107,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("ADR-020", html)
 
     def test_verify_rounds_column(self):
+        force_step(self.root, "login", "verify")
         tool("state.py", self.root, "verify", "login", "fail", "--issue", "hardcode")
         tool("state.py", self.root, "verify", "login", "pass")
         m = re.search(r'id="verify".*?</section>', self.render(), re.S)
@@ -141,6 +158,66 @@ class ReportTest(unittest.TestCase):
         mm.write_bytes(b"\xff\xfe## Ph\xe1\xbb\xa5 thu\xe1\xbb\x99c cho ph\xc3\xa9p\n| a | b |\n")
         html = self.render()
         self.assertIn("Audit", html)
+
+    def effort_section(self, config_dir):
+        import os
+        r = subprocess.run([sys.executable, str(TOOLS / "report.py"), "--root", str(self.root)],
+                           capture_output=True, text=True, env={**os.environ, "CLAUDE_CONFIG_DIR": str(config_dir)})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        html = (self.root / "reports/roadmap.html").read_text(encoding="utf-8")
+        return re.search(r'id="effort".*?</section>', html, re.S).group(0)
+
+    def set_spans(self, spans):
+        import json
+        p = self.root / "docs/napoleon/state.json"
+        st = json.loads(p.read_text())
+        st["features"]["login"]["tasks"][0]["spans"] = spans
+        p.write_text(json.dumps(st))
+
+    def test_effort_section_time_from_state_tokens_from_transcripts(self):
+        import json
+        from datetime import datetime, timezone
+        sys.path.insert(0, str(TOOLS))
+        import usage
+        self.set_spans([["2026-12-01T10:00:00", "2026-12-01T10:12:00"], ["2026-12-01T11:00:00", "2026-12-01T11:03:00"]])
+        cfg = Path(self.tmp.name) / "cfg"
+        tdir = usage.transcript_dir(self.root.resolve(), cfg)
+        tdir.mkdir(parents=True)
+        utc = lambda s: datetime.fromisoformat(s).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        line = lambda mid, at, out: json.dumps({"type": "assistant", "timestamp": utc(at), "message": {
+            "id": mid, "usage": {"input_tokens": 2, "output_tokens": out, "cache_read_input_tokens": 100,
+                                 "cache_creation_input_tokens": 10}}})
+        (tdir / "s.jsonl").write_text("\n".join([line("m1", "2026-12-01T10:05:00", 500),
+                                                 line("m2", "2026-12-01T10:30:00", 9999),   # ngoài quãng
+                                                 line("m3", "2026-12-01T11:01:00", 250)]), encoding="utf-8")
+        sec = self.effort_section(cfg)
+        self.assertIn("15p", sec)                                   # 12 + 3 phút, cộng các quãng
+        self.assertRegex(sec, r'data-stat="effort-out">750<')
+        self.assertNotIn("9999", sec)
+
+    def test_effort_section_without_transcripts_keeps_time(self):
+        self.set_spans([["2026-12-01T10:00:00", "2026-12-01T10:12:00"]])
+        sec = self.effort_section(Path(self.tmp.name) / "không-có")
+        self.assertIn("12p", sec)
+        self.assertIn("không có dữ liệu", sec)
+
+    def test_broken_spans_do_not_kill_report(self):
+        self.set_spans([["x"], "hỏng", ["2026-12-01T10:00:00", "2026-12-01T10:12:00"]])
+        self.assertIn("12p", self.effort_section(Path(self.tmp.name) / "không-có"))
+
+    def test_effort_failure_does_not_kill_report(self):
+        """Mục công sức đọc dữ liệu ngoài repo; nó hỏng thì các mục khác vẫn phải ra."""
+        import json
+        p = self.root / "docs/napoleon/state.json"
+        st = json.loads(p.read_text())
+        task = st["features"]["login"]["tasks"][0]
+        task["spans"] = [["2026-12-01T10:00:00", "2026-12-01T10:12:00"]]
+        del task["title"]
+        p.write_text(json.dumps(st))
+        self.assertIn("không có dữ liệu", self.effort_section(Path(self.tmp.name) / "không-có"))
+
+    def test_effort_section_no_spans(self):
+        self.assertIn("không có dữ liệu", self.effort_section(Path(self.tmp.name) / "không-có"))
 
     def test_custom_out_path(self):
         r = tool("report.py", self.root, "--out", "x/y.html")

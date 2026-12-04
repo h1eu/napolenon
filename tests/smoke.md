@@ -5,7 +5,7 @@ Cần: Flutter SDK, codegraph, Claude Code có superpowers. Mỗi bước có "k
 ## 0. Chuẩn bị
 ```bash
 flutter create smoke_app && cd smoke_app
-~/napoleon/install.sh . && codegraph init
+~/napoleon/install.sh . && codegraph init -i
 ```
 Kỳ vọng: in "đã copy N file", `.mcp.json` có codegraph + context7, `.gitignore` có `.codegraph/` và `reports/`.
 
@@ -29,7 +29,8 @@ Trả lời nhanh, chọn khuyến nghị. Kỳ vọng:
 Kỳ vọng: `.claude/rules/*.md` (≥ 2, có `paths:`), `.claude/skills/project-new-feature/SKILL.md`, frontmatter ở dòng 1, dòng đầu thân `<!-- napoleon:generated -->`. Không sinh agent nếu không có lý do; nếu có, frontmatter ghi lý do.
 
 ## 5. `/feature todo-list`
-Chạy lần lượt 5 lần (mỗi lần một bước). Kỳ vọng:
+Chạy một lần `/feature todo-list`: vòng tự đi hết 5 bước, không hỏi về đặt tên hay bố cục file. (Muốn xem từng bước: `/feature todo-list spec`, rồi `plan`, …) Thử `state.py feature step todo-list verify` ngay sau khi tạo → bị chặn, in bước kế là `plan`. Kỳ vọng:
+- auto: `spec.md` có mục "Tự quyết" và mục đó được in ra màn hình; `journal.md` có ghi chú ở mỗi ranh giới bước; `state.py task set todo-list 1 --reqs ""` rồi `feature step todo-list build` (khi đang ở plan) → bị chặn, in yêu cầu chưa có task nhận.
 - spec: hỏi ≤ 3 câu, `features/todo-list/spec.md` có "Yêu cầu" đánh số.
 - plan: `codegraph status` được gọi; `plan.md` có task kèm file và test; `state.py show` thấy task `todo`.
 - build: sửa file bằng Write/Edit → hook in output `dart format`/`dart analyze`; thử `cat > lib/x.dart <<EOF` → bị `guard.py` chặn; `state.py task done` in dòng `conform:` và `test:` rồi mới chuyển `done`; thử task có lỗi conform → task **không** chuyển `done`.
@@ -49,6 +50,12 @@ python3 .claude/tools/affected.py --files pubspec.yaml
 python3 .claude/tools/conform.py --coverage
 ```
 Kỳ vọng: file lá → chỉ vài file test và lệnh `flutter test <file>`; `pubspec.yaml` → "toàn bộ"; `--coverage` 0 lỗi (mọi dòng quy ước có `[rule: …]` hoặc `[tay]`).
+
+## 7c. `/quick` và `/where`
+- `/quick <một bug có thật, một file>`: thêm ca test trượt trước khi sửa; `state.py quick` in một số; `task done _quick <id>` in dòng `conform:` và `test:`; commit có cả `state.json` và `implementation.md`; `git status` sạch.
+- `/quick thêm màn mới lưu xuống DB bằng một thư viện mới`: dừng ở bước 1, gợi ý `/feature <tên> <mô tả>`, không tạo task, không sửa file.
+- Đang có việc nhỏ dở, `/quick <việc khác>`: `state.py quick` từ chối, in lệnh đóng hoặc gác việc cũ.
+- Sửa `pubspec.yaml`, thêm một file vào `docs/sources/prd/`, rồi `/where`: mục "Thứ đã cũ:" có đúng một dòng cho `stack.md`, một dòng cho `docs/sources` (số file đúng), không dán output thô của `codegraph status`; cuối có đúng một dòng gợi ý lệnh.
 
 ## 8. `/retro`
 Kỳ vọng: liệt kê lỗi lặp (có thể rỗng), nếu đề xuất rule → chạy `conform.py` sau khi áp.

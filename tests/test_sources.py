@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".claude" / "tools" / "state.py"
 SOURCES = ROOT / ".claude" / "tools" / "sources.py"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from steps import force_step  # noqa: E402
 
 
 def run(tool, root, *args):
@@ -68,7 +70,9 @@ class SourcesTest(unittest.TestCase):
         (feat / "spec.md").write_text("# Spec\nNguồn: login.md\n", encoding="utf-8")
         (self.root / "docs/napoleon/features.md").write_text("- pay — thanh toán — nguồn: docs/sources/prd/pay.md\n", encoding="utf-8")
         run(STATE, self.root, "feature", "add", "login")
-        run(STATE, self.root, "feature", "step", "login", "build")
+        force_step(self.root, "login", "build")
+
+        run(STATE, self.root, "quick", "sửa chữ nút")       # việc nhỏ không có spec để /sync-docs đối chiếu
 
         r, d = diff_json(self.root)
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Cài napoleon vào một dự án: install.sh <đường-dẫn-dự-án> [--update]   (thứ tự tuỳ ý)
 #  - Không ghi đè file đã có (in "bỏ qua: ...").
-#  - --update: ghi đè file thuộc bộ napoleon (commands, skills lõi, agents lõi, tools, templates, CLAUDE.md).
+#  - --update: ghi đè file thuộc bộ napoleon (commands, skills lõi, agents lõi, tools, templates, CLAUDE.md),
+#    và gỡ skill lõi đã đổi tên (danh sách RETIRED). Không --update thì chỉ nhắc.
 #  - Không bao giờ đè: .claude/settings.json, .mcp.json (in hướng dẫn gộp), .claude/instructions/, .claude/rules/, docs/napoleon/.
 set -euo pipefail
 
@@ -35,6 +36,17 @@ while IFS= read -r -d '' f; do
   cp "$f" "$dst"; copied=$((copied+1))
 done < <(find "$SRC/.claude" -type f -not -path "*/__pycache__/*" -not -name "*.pyc" -not -name ".DS_Store" -print0)
 
+# 1b. Skill lõi đã đổi tên: bản cũ nằm cạnh bản mới thì Claude Code nạp cả hai và hai bên nói khác nhau
+RETIRED=(".claude/skills/feature-loop")
+for rel in "${RETIRED[@]}"; do
+  [ -e "$TARGET/$rel" ] || continue
+  if [ "$UPDATE" -eq 1 ]; then
+    rm -rf "${TARGET:?}/$rel"; echo "đã gỡ: $rel (đã đổi tên)"
+  else
+    echo "còn bản cũ: $rel — chạy lại với --update để gỡ"
+  fi
+done
+
 # 2. settings.json: không bao giờ đè
 if [ -e "$TARGET/.claude/settings.json" ]; then
   echo "bỏ qua: .claude/settings.json đã có. Hãy gộp khoá 'hooks' từ $SRC/.claude/settings.json vào file của bạn."
@@ -47,6 +59,14 @@ if [ -e "$TARGET/.mcp.json" ]; then
   echo "bỏ qua: .mcp.json đã có. Hãy gộp hai khoá 'codegraph' và 'context7' từ $SRC/.mcp.json vào mcpServers."
 else
   cp "$SRC/.mcp.json" "$TARGET/.mcp.json"; copied=$((copied+1))
+fi
+
+# 3b. codegraph.json: tool của harness trong .claude/ không phải code dự án, vào index thì làm nhiễu kết quả tìm symbol
+CGJ="$TARGET/codegraph.json"
+if [ ! -e "$CGJ" ]; then
+  printf '{\n  "exclude": [".claude/"]\n}\n' > "$CGJ"; copied=$((copied+1))
+elif ! grep -q '"\.claude/"' "$CGJ"; then
+  echo "bỏ qua: codegraph.json đã có. Hãy thêm \".claude/\" vào khoá 'exclude' rồi chạy 'codegraph index'."
 fi
 
 # 4. docs/sources/ — tài liệu người dùng đưa; chỉ tạo thư mục, không đụng file có sẵn

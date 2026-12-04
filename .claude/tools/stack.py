@@ -43,7 +43,8 @@ ROLES = {
     "go_router": "navigation", "auto_route": "navigation", "go_router_builder": "navigation (sinh code)",
     "dio": "HTTP", "http": "HTTP", "retrofit": "HTTP (sinh code)", "chopper": "HTTP",
     "drift": "DB SQLite", "drift_flutter": "DB SQLite", "drift_dev": "DB (sinh code)", "sqflite": "DB SQLite",
-    "isar": "DB", "hive": "key-value", "hive_flutter": "key-value", "shared_preferences": "key-value",
+    "isar": "DB", "hive": "key-value (hộp dữ liệu)", "hive_flutter": "key-value (hộp dữ liệu)",
+    "shared_preferences": "cài đặt nhỏ",
     "flutter_secure_storage": "lưu bí mật (Keychain/Keystore)", "objectbox": "DB",
     "freezed": "model bất biến (sinh code)", "freezed_annotation": "model bất biến (sinh code)",
     "json_serializable": "JSON (sinh code)", "json_annotation": "JSON (sinh code)", "build_runner": "chạy sinh code",
@@ -75,6 +76,35 @@ ROLES = {
     "react-router-dom": "navigation", "@react-navigation/native": "navigation", "zod": "validate",
     "jest": "test", "vitest": "test", "typescript": "ngôn ngữ", "eslint": "lint", "prettier": "format",
 }
+
+
+# Cặp đi cùng nhau theo thiết kế, không phải hai lựa chọn cho một việc.
+COMPANIONS = [{"com.squareup.retrofit2:retrofit", "com.squareup.okhttp3:okhttp"}, {"redux", "@reduxjs/toolkit"}]
+
+
+def family(name):
+    """flutter_bloc/bloc, hive/hive_flutter, riverpod/hooks_riverpod là một họ, không phải hai thư viện."""
+    n = re.split(r"[:/]", name)[-1]
+    return re.sub(r"^(flutter|hooks)_|_flutter$", "", n)
+
+
+def duplicate_roles(deps):
+    """[[vai trò, [gói…]]] — vai trò có từ hai họ thư viện trở lên trong thư viện chính (không tính dev/test).
+
+    Mỗi họ góp một tên (tên ngắn nhất): người đọc phải chọn giữa các họ, không phải giữa bloc và flutter_bloc.
+    """
+    by_role = {}
+    for name, _decl, _used, role in deps:
+        if role:
+            by_role.setdefault(role, []).append(name)
+    out = []
+    for role, names in sorted(by_role.items()):
+        one = {}
+        for n in sorted(names, key=lambda x: (len(x), x)):
+            one.setdefault(family(n), n)
+        if len(one) > 1 and not any(set(names) <= c for c in COMPANIONS):
+            out.append([role, sorted(one.values())])
+    return out
 
 
 def read(root, rel):
@@ -401,6 +431,8 @@ def collect(root, probe=True):
     dart = dart_section(root, probe)
     sections = [s for s in (dart, android_section(root), ios_section(root, bool(dart and dart["kind"] == "Dart/Flutter")),
                             node_section(root), python_section(root)) if s]
+    for s in sections:
+        s["duplicates"] = duplicate_roles(s["deps"])
     tc = read(root, TOOLCHAIN_REL)
     try:
         toolchain = json.loads(tc) if tc else {}
@@ -435,6 +467,9 @@ def render(data):
         if s["deps"]:
             L += ["### Thư viện", ""] + table(["Gói", "Khai báo", "Đang dùng", "Vai trò"],
                                               [(f"`{n}`", d, f"`{u}`", r) for n, d, u, r in s["deps"]])
+        if s["duplicates"]:
+            L += ["### Trùng vai trò", "", "Hai thư viện cho cùng một việc: chọn một, hoặc ghi lý do giữ cả hai ở mục Ghi chú.", ""]
+            L += table(["Vai trò", "Gói"], [(r, ", ".join(f"`{n}`" for n in names)) for r, names in s["duplicates"]])
         if s["dev"]:
             L += ["### Thư viện cho dev/test", ""] + table(["Gói", "Khai báo", "Đang dùng", "Vai trò"],
                                                           [(f"`{n}`", d, f"`{u}`", r) for n, d, u, r in s["dev"]])
@@ -505,6 +540,9 @@ def main(argv=None):
     n = sum(len(s["deps"]) + len(s["dev"]) for s in data["sections"])
     print(f"đã ghi {out.relative_to(root) if out.is_relative_to(root) else out}: "
           f"{', '.join(s['kind'] for s in data['sections']) or 'không có manifest'}, {n} thư viện trực tiếp")
+    for s in data["sections"]:
+        for role, names in s["duplicates"]:
+            print(f"trùng vai trò: {role} ({', '.join(names)})")
 
 
 if __name__ == "__main__":

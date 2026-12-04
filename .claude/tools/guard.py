@@ -420,4 +420,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001
+        # Hook hỏng mà chặn thì khoá luôn mọi Bash/Edit của phiên: cho qua, nhưng để lại dấu cho --stats và /retro.
+        log("crash", f"{type(e).__name__}: {e}"[:200])
+        print(f"guard.py lỗi ({type(e).__name__}: {e}) — lệnh này không được kiểm; xem reports/guard.jsonl",
+              file=sys.stderr)
+        sys.exit(0)

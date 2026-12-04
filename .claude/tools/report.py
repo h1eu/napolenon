@@ -21,7 +21,9 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import audit  # noqa: E402
 import guard  # noqa: E402
+import usage  # noqa: E402
 from cgdb import DB_REL, open_db  # noqa: E402
+from state import QUICK  # noqa: E402
 
 STATE_REL = Path("docs/napoleon/state.json")
 FEATURES_REL = Path("docs/napoleon/features")
@@ -125,11 +127,12 @@ def stat(key, label, value):
 def render_features(state):
     if not state:
         return f'<p class="muted">{NO_DATA}</p>'
-    feats = state["features"]
+    # việc nhỏ của /quick là task (mục Task vẫn đếm), không phải feature có bước
+    feats = {k: f for k, f in state["features"].items() if k != QUICK}
     steps = Counter(f["step"] for f in feats.values())
     rows = []
     for name, f in feats.items():
-        n = len(f["tasks"]); d = sum(1 for t in f["tasks"] if t["status"] == "done")
+        n = sum(1 for t in f["tasks"] if t["status"] != "dropped"); d = sum(1 for t in f["tasks"] if t["status"] == "done")
         pct = int(d * 100 / n) if n else 0
         rows.append(f"<tr><td>{esc(name)}</td><td><span class='badge'>{esc(f['step'])}</span></td>"
                     f"<td>{d}/{n}</td><td style='width:40%'><div class='bar'><i style='width:{pct}%'></i></div></td></tr>")
@@ -142,9 +145,10 @@ def render_tasks(state):
     if not state:
         return f'<p class="muted">{NO_DATA}</p>'
     c = Counter(t["status"] for f in state["features"].values() for t in f["tasks"])
-    total = sum(c.values())
+    total = sum(c.values()) - c.get("dropped", 0)
     return (stat("tasks-total", "task", total) + stat("tasks-done", "done", c.get("done", 0))
-            + stat("tasks-progress", "đang làm", c.get("in_progress", 0)) + stat("tasks-blocked", "blocked", c.get("blocked", 0)))
+            + stat("tasks-progress", "đang làm", c.get("in_progress", 0)) + stat("tasks-blocked", "blocked", c.get("blocked", 0))
+            + stat("tasks-dropped", "đã bỏ", c.get("dropped", 0)))
 
 
 def render_commits(log, state):
@@ -153,8 +157,8 @@ def render_commits(log, state):
     by_day = Counter(d for d, _ in log)
     per_feature = {}
     if state:
-        for name in state["features"]:
-            rx = re.compile(r"(?<![a-z0-9-])" + re.escape(name) + r"(?![a-z0-9-])", re.I)
+        for name in (k for k in state["features"] if k != QUICK):
+            rx =re.compile(r"(?<![a-z0-9-])" + re.escape(name) + r"(?![a-z0-9-])", re.I)
             per_feature[name] = sum(1 for _, s in log if rx.search(s))
     body = stat("commits", "commit", len(log)) + stat("commit-days", "ngày có commit", len(by_day))
     if per_feature:
@@ -171,7 +175,7 @@ def render_commits(log, state):
 
 def render_codegraph(counts):
     if not counts:
-        return f'<p class="muted">{NO_DATA} — chạy: codegraph init</p>'
+        return f'<p class="muted">{NO_DATA} — chạy: codegraph init -i</p>'
     return "".join(stat(f"cg-{k}", k, counts[k]) for k in CG_TABLES if k in counts)
 
 
@@ -183,6 +187,21 @@ def render_verify(vc, state):
         f"<tr><td>{esc(k)}</td><td data-stat='verify-{esc(k)}'>{d}/{n}</td><td>{rounds.get(k) or ''}</td></tr>"
         for k, (d, n, _) in vc.items())
     return "<table><tr><th>Feature</th><th>Máy + verifier</th><th>Lần verify</th></tr>" + rows + "</table>"
+
+
+def render_effort(rows, has_transcripts):
+    if not rows:
+        return f'<p class="muted">{NO_DATA} — chưa task nào có quãng start/done</p>'
+    tok = lambda r, k: r["tokens"][k] if r["tokens"] else ""
+    body = stat("effort-time", "từ start tới done", usage.fmt_duration(sum(r["seconds"] for r in rows)))
+    if has_transcripts:
+        body += stat("effort-out", "token ra", sum(r["tokens"]["out"] for r in rows))
+    else:
+        body += f'<p class="muted">token: {NO_DATA} — không thấy transcript Claude Code của dự án trên máy này</p>'
+    return body + ("<table><tr><th>Feature</th><th>Task</th><th>Thời gian</th><th>Token ra</th><th>Token vào</th>"
+                   "<th>Đọc cache</th></tr>") + "".join(
+        f"<tr><td>{esc(r['feature'])}</td><td>#{r['id']} {esc(r['title'])}</td><td>{usage.fmt_duration(r['seconds'])}</td>"
+        f"<td>{tok(r, 'out')}</td><td>{tok(r, 'in')}</td><td>{tok(r, 'cache')}</td></tr>" for r in rows) + "</table>"
 
 
 def render_followups(state):
@@ -236,6 +255,10 @@ def build(root):
     except Exception:  # audit lỗi không được làm hỏng cả báo cáo; mục Audit ghi "không có dữ liệu"
         a = None
     cg = codegraph_stats(root, recognized=bool(a and a["source"] == "codegraph"))
+    try:
+        effort = usage.by_task(root)
+    except Exception:  # đọc transcript ngoài repo; hỏng thì mục này ghi "không có dữ liệu", các mục khác vẫn ra
+        effort = ([], False)
     gen = datetime.now().strftime("%Y-%m-%d %H:%M")
     parts = [
         "<!doctype html><html lang='vi'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
@@ -243,6 +266,8 @@ def build(root):
         f"<h1>Roadmap</h1><p class='muted'>sinh lúc {gen} bởi report.py — mọi số đều từ dữ liệu repo</p>",
         section("features", "Feature", render_features(state), "docs/napoleon/state.json"),
         section("tasks", "Task", render_tasks(state), "docs/napoleon/state.json"),
+        section("effort", "Công sức theo task", render_effort(*effort),
+                "state.json (quãng task start → done, gồm cả lúc chờ người) + transcript Claude Code trên máy này"),
         section("commits", "Commit", render_commits(log, state), "git log"),
         section("codegraph", "Codegraph", render_codegraph(cg), ".codegraph/codegraph.db"),
         section("verify", "Verify", render_verify(vc, state), "docs/napoleon/features/*/verify.md + state.json"),

@@ -49,7 +49,7 @@ class DocsTest(unittest.TestCase):
         cmds = sorted(C.glob("commands/*.md"))
         self.assertEqual({c.stem for c in cmds},
                          {"map-codebase", "start-build", "setup-agents", "feature", "where", "report", "retro", "sync-docs",
-                          "stack", "perf"})
+                          "stack", "perf", "quick"})
         for c in cmds:
             fm = frontmatter(c)
             self.assertIsNotNone(fm, c)
@@ -108,14 +108,14 @@ class DocsTest(unittest.TestCase):
         names = {p.name for p in (C / "tools").glob("*.py")}
         self.assertEqual({"state.py", "conform.py", "audit.py", "report.py", "sources.py", "imports.py",
                           "affected.py", "guard.py", "funcs.py", "globs.py", "cgdb.py", "stack.py", "perf.py",
-                          "implementation.py"}, names)
+                          "implementation.py", "usage.py", "plancheck.py"}, names)
 
     def test_brief_template_exists(self):
         text = (C / "templates" / "brief.md").read_text(encoding="utf-8")
         self.assertIn("nguyên văn", text)
 
     def test_feature_loop_names_spec_plan_paths(self):
-        text = (C / "skills" / "feature-loop" / "SKILL.md").read_text(encoding="utf-8")
+        text = (C / "skills" / "auto" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("docs/napoleon/features/<tên>/spec.md", text)
         self.assertIn("docs/napoleon/features/<tên>/plan.md", text)
         self.assertIn("docs/superpowers", text)  # phải nói rõ KHÔNG dùng
@@ -185,12 +185,100 @@ class DocsTest(unittest.TestCase):
         self.assertIn("routes.md", claude)
         for rel in ("commands/where.md", "commands/report.md"):
             self.assertIn("implementation.py", (C / rel).read_text(encoding="utf-8"), rel)
-        loop = (C / "skills/feature-loop/SKILL.md").read_text(encoding="utf-8")
+        loop = (C / "skills/auto/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("--routes", loop)
         self.assertIn("routes.md", loop)
         self.assertIn("routes.md", (C / "skills/architecture-interview/SKILL.md").read_text(encoding="utf-8"))
         self.assertIn("implementation.md", (C / "skills/napoleon-core/SKILL.md").read_text(encoding="utf-8"))
         self.assertTrue((C / "templates/routes.md").exists())
+
+    def test_least_code_ladder_has_a_gate(self):
+        """Thang viết ít chỉ là chữ nếu verifier không soi: quy tắc, bước build và ô verify phải cùng có."""
+        claude = (C / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("Viết ít nhất mà đủ", claude)
+        self.assertIn("ngoài spec", claude)
+        self.assertIn("Viết ít nhất mà đủ", (C / "skills/auto/SKILL.md").read_text(encoding="utf-8"))
+        verifier = (C / "agents/verifier.md").read_text(encoding="utf-8")
+        self.assertGreaterEqual(verifier.count("Code thừa"), 2, "verifier cần bước soi và dòng trả về")
+        step = next(l for l in verifier.splitlines() if "Code thừa:" in l and l[0].isdigit())
+        for required in ("architecture.md", "conventions.md"):
+            self.assertIn(required, step, "thứ kiến trúc/quy ước đòi (vd XxxManager) không được tính là thừa")
+        verify = (C / "templates/verify.md").read_text(encoding="utf-8")
+        box = verify.index("code thừa")
+        self.assertLess(verify.index("## Verifier"), box)
+        self.assertLess(box, verify.index("## Săn lỗi"), "ô code thừa phải nằm ngoài mục Người để chặn done")
+
+    def test_closing_line_rule(self):
+        claude = (C / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("Báo xong kèm phần chưa làm", claude)
+        self.assertIn("chưa kiểm", claude)
+
+    def test_auto_loop_is_documented(self):
+        """Auto là mặc định: quy tắc, skill, lệnh và template phải cùng nói một điều."""
+        claude = (C / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertNotIn("mỗi lượt một bước", claude)
+        self.assertNotIn("Không truyền bước → bước kế tiếp", claude)
+        self.assertNotIn("làm bước kế tiếp", (ROOT / "README.md").read_text(encoding="utf-8"))
+        conventions = (C / "templates/conventions.md").read_text(encoding="utf-8")
+        self.assertNotIn("Không chọn hộ", conventions)      # khối này copy nguyên văn vào mọi dự án
+        self.assertIn("tự quyết", conventions)
+        for s in ("chạy liền tới `done`", "Tự quyết", "khó đảo ngược", "DỪNG"):
+            self.assertIn(s, claude, s)
+        loop = (C / "skills/auto/SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("dừng chờ người dùng", loop)
+        self.assertNotIn("chưa duyệt bước này", loop)
+        for s in ("## Khi nào dừng", "## Tự quyết hay hỏi", "plancheck.py", "--reqs", "--new", "task set",
+                  "DỪNG", "session note"):
+            self.assertIn(s, loop, s)
+        cmd = (C / "commands/feature.md").read_text(encoding="utf-8")
+        self.assertIn("tới `done`", cmd)
+        self.assertIn("--reqs", cmd)
+        self.assertIn("## Tự quyết", (C / "templates/spec.md").read_text(encoding="utf-8"))
+        self.assertIn("--reqs", (C / "templates/plan.md").read_text(encoding="utf-8"))
+
+    def test_quick_command_keeps_the_gate(self):
+        quick = (C / "commands/quick.md").read_text(encoding="utf-8")
+        for s in ("state.py quick", "task done _quick", "test đỏ", "/feature", "--skip-"):
+            self.assertIn(s, quick, s)
+        self.assertIn("/quick", (C / "CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertIn("/quick", (ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_spec_template_asks_for_boundaries(self):
+        text = (C / "templates/spec.md").read_text(encoding="utf-8")
+        section = text.split("## Lỗi, trạng thái rỗng & biên", 1)[1].split("\n## ", 1)[0]
+        for k in ("Giới hạn", "Thứ tự", "Định dạng"):
+            self.assertIn(k, section, k)
+
+    def test_where_checks_staleness_and_start_build_chains(self):
+        where = (C / "commands/where.md").read_text(encoding="utf-8")
+        for s in ("stack.py --check", "codegraph status", "sources.py diff"):
+            self.assertIn(s, where, s)
+        start = (C / "commands/start-build.md").read_text(encoding="utf-8")
+        self.assertIn("map-codebase", start)
+        self.assertIn("setup-agents", start)
+        self.assertNotIn('rồi: "Chạy `/setup-agents`', start)       # tự làm, không nhắc người dùng chạy
+
+    def test_templates_allow_not_applicable(self):
+        for rel in ("templates/architecture.md", "templates/project.md", "skills/architecture-interview/SKILL.md"):
+            self.assertIn("không áp dụng", (C / rel).read_text(encoding="utf-8"), rel)
+        self.assertIn("xoá bước đó", (C / "templates/feature-skill.md").read_text(encoding="utf-8"))
+
+    def test_codegraph_init_always_indexes(self):
+        # `codegraph init` trần tạo DB rỗng mà `status` vẫn báo "up to date": agent làm đúng chữ sẽ truy vấn ra rỗng
+        files = [*C.rglob("*.md"), *C.glob("tools/*.py"), ROOT / "README.md", ROOT / "tests/smoke.md"]
+        bad = [f"{f.relative_to(ROOT)}:{i}" for f in files
+               for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+               if re.search(r"codegraph init(?! -i)", line) and "trần" not in line]
+        self.assertEqual(bad, [])
+
+    def test_feature_loop_skill_is_gone(self):
+        self.assertFalse((C / "skills/feature-loop").exists())
+        text = (C / "skills/auto/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("name: auto\n", text)
+        for p in [*C.glob("commands/*.md"), *C.glob("skills/*/SKILL.md"), *C.glob("agents/*.md"),
+                  *C.glob("templates/*.md"), C / "CLAUDE.md", ROOT / "README.md"]:
+            self.assertNotIn("feature-loop", p.read_text(encoding="utf-8"), p.name)
+        self.assertIn(".claude/skills/feature-loop", (ROOT / "install.sh").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

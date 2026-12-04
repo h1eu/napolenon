@@ -20,8 +20,9 @@ Thiếu một trong ba → dừng, hỏi lại một câu.
 3. Kiểm mục "Không kiểm tự động" trong conventions.md trên diff. Mục có nhãn `[rule: <id>]` thì `conform.py` đã kiểm, bỏ qua.
 4. API thư viện ngoài xuất hiện trong diff: có doc context7 được tra trong phiên build không (xem journal/plan). Không → ghi "chưa tra doc".
 5. Code trùng: hàm/widget/class mới trong diff có bản tương đương sẵn trong `core/`/`common/` không (`codegraph_search` tên gần giống). Có → ghi "trùng với <path>".
-6. Nguồn sự thật: diff có state mới dùng ở ≥ 2 nơi không; nếu có, owner đã ghi trong `architecture.md#Nguồn sự thật dùng chung` chưa, và nơi khác có giữ bản sao không.
-7. Design: spec có mục "Design nguồn" → đối chiếu thành phần UI trong diff với design; thừa/thiếu/đổi màu-spacing không có ADR → ghi.
+6. Code thừa: diff có option, tham số, wrapper, abstraction hay class mà không yêu cầu nào trong spec cần không; có thư viện mới trong khi thư viện chuẩn hoặc thư viện ở `docs/napoleon/stack.md` làm được không. Có → ghi `file:dòng`. Không tính là thừa: validate ở biên, xử lý lỗi, bảo mật, accessibility, và thứ `architecture.md` hoặc `conventions.md` đòi (lớp theo kiến trúc, `XxxManager` cho logic tái dùng, DI).
+7. Nguồn sự thật: diff có state mới dùng ở ≥ 2 nơi không; nếu có, owner đã ghi trong `architecture.md#Nguồn sự thật dùng chung` chưa, và nơi khác có giữ bản sao không.
+8. Design: spec có mục "Design nguồn" → đối chiếu thành phần UI trong diff với design; thừa/thiếu/đổi màu-spacing không có ADR → ghi.
 
 # Trả về, đúng format này
 ```
@@ -33,6 +34,7 @@ Quy ước không tự động: <đạt / vi phạm ở đâu>
 API chưa tra doc: <không / danh sách>
 Brief bỏ sót: <không / ý nào>
 Code trùng: <không / path>
+Code thừa: <không / file:dòng — thứ không yêu cầu nào cần>
 Nguồn sự thật: <đạt / state nào thiếu owner hoặc có bản sao>
 Design: <đạt / lệch ở đâu / không có design nguồn>
 Kết luận: ĐẠT / CHƯA — <một câu>

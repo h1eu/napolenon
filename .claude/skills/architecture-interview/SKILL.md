@@ -13,6 +13,7 @@ Mục tiêu: sau phỏng vấn, mọi phiên sau đều biết dự án này xâ
 - **Không hỏi điều tài liệu đã trả lời.** Đọc tài liệu người dùng đưa và `docs/napoleon/codebase-report.md` (nếu có) trước. Ghi "tài liệu nói X, mình lấy X" rồi đi tiếp.
 - Người dùng trả lời ngoài lựa chọn → nhận, không ép về lựa chọn.
 - Chủ đề nào tài liệu tham khảo có ích → đọc file tương ứng trong `references/` rồi mới hỏi. Không đọc hết.
+- **Chủ đề không áp dụng thì không hỏi.** Dự án không có UI → bỏ chủ đề 4 và phần DI, navigation; không có state nhiều nơi đọc → bỏ 4b. Ghi "không áp dụng — vì …" vào mục tương ứng của file sinh ra, không điền cho đủ.
 
 ## Tám chủ đề, theo thứ tự
 
@@ -25,7 +26,7 @@ Mục tiêu: sau phỏng vấn, mọi phiên sau đều biết dự án này xâ
 6. **Toolchain.** Lệnh format, analyze, test, build. Hỏi từng lệnh nếu không hiển nhiên. Kết quả thành `toolchain.json`.
 7. **Quy ước.** Không hỏi từng quy ước. Làm theo thứ tự:
    - Lấy khối **Chung** từ `templates/conventions.md` nguyên văn (đó là quan điểm của người dùng, áp mọi dự án).
-   - Điền khối **Theo stack** từ `references/<stack>.md` mục "quy ước nên máy hoá" + "lỗi hay gặp".
+   - Điền khối **Theo stack** từ mục "quy ước nên máy hoá" + "lỗi hay gặp" của file `references/` khớp pattern đã chốt (`bloc.md`, `mvi.md`, `mvvm.md`, `di.md`, `navigation.md`); không file nào khớp → `layered-clean.md` + `testing.md`.
    - In tóm tắt ≤ 12 dòng hai khối trên, rồi **một câu** (AskUserQuestion, multiSelect): "Bổ sung gì, bỏ gì?" với 4–6 bổ sung hay gặp theo stack (vd: cấm `print`/`Log.d` trong code chạy, bắt buộc `const`/`val`, i18n bắt buộc, giới hạn tham số hàm, viết tắt cho phép) + ô tự ghi. "Giữ nguyên" là xong.
    - Mỗi bổ sung máy hoá được → `rules.json`; không → "Không kiểm tự động" kèm cách nhận ra.
 
@@ -44,8 +45,10 @@ Mỗi dòng trong `features.md`: `- <tên-a-z0-9-> — <một câu mô tả> —
 3. ADR → `.claude/instructions/decisions/`. `templates/routes.md` → `.claude/instructions/routes.md` với bảng rỗng.
 4. Khung thư mục rỗng theo kiến trúc: chỉ `mkdir` + `.gitkeep`. Không tạo file code.
 5. `python3 .claude/tools/state.py init`; `features.md` → `docs/napoleon/features.md`.
-6. `codegraph status`; chưa có → `codegraph init`.
-7. Nói người dùng chạy `/setup-agents`.
+6. `codegraph status`; chưa có hoặc `Files: 0` → `codegraph init -i`.
+7. Gọi từ `/start-build` → làm tiếp theo file lệnh đó (nó tự sang phần `/setup-agents`). Gọi riêng → nói người dùng chạy `/setup-agents`.
+
+Thứ tự và danh sách bước của `/start-build` lệch với mục này → theo file lệnh.
 
 ## Cấm
 - Không chọn sẵn stack/pattern rồi hỏi cho có.

@@ -4,9 +4,14 @@
   state.py [--root DIR] init
   state.py [--root DIR] show [--brief] [--json]
   state.py [--root DIR] feature add <tên> | step <tên> <bước> | show <tên>
-  state.py [--root DIR] task add <feature> "<title>" [--files a,b] [--routes /a,/b] | start <feature> <id>
+  state.py [--root DIR] task add <feature> "<title>" [--files a,b] [--new c] [--reqs 1,3] [--symbols X,Y] [--routes /a,/b]
+  state.py [--root DIR] task set <feature> <id> [--files] [--new] [--reqs] [--symbols]   # thay nguyên danh sách của cờ có mặt
+  state.py [--root DIR] task start <feature> <id>
   state.py [--root DIR] task done <feature> <id> [--skip-tests] [--skip-conform] [--timeout S]
   state.py [--root DIR] task block <feature> <id> "<lý do>"
+  state.py [--root DIR] task drop <feature> <id> "<lý do>"      # task không còn cần; không tính vào cổng, start lại được
+  state.py [--root DIR] quick "<việc>" [--files a,b] [--new c]   # việc nhỏ không spec/plan: tạo và start task trong '_quick';
+                                                                 # đóng bằng task done _quick <id> (cùng cổng)
   state.py [--root DIR] verify <feature> pass|fail [--issue tag ...] [--note "..."]
   state.py [--root DIR] human <feature> list | tick <n> | tick-all
   state.py [--root DIR] followup add <feature> "<việc>" [--source ADR-012] [--severity vua|nhe] | list [--all] | done <id>
@@ -14,8 +19,15 @@
   state.py [--root DIR] sources mark | show        # mốc đồng bộ docs/sources/ (dùng bởi sources.py)
 
 Cổng bằng code (không qua được bằng lời):
+  feature step → chỉ tiến một bước mỗi lần; lùi thì được. Sang plan: spec.md có yêu cầu đánh số dưới "## Yêu cầu".
+                 Sang build: có plan.md, ít nhất một task, và plancheck.py đạt (file có thật, mọi yêu cầu có task nhận).
+                 Sang verify: mọi task done (task đã drop không tính).
+                 Sang done: mọi task done, lần verify gần nhất (ghi từ lúc vào bước verify lần này) là pass, và cổng verify.md bên dưới.
+  task add    → không thêm vào feature đã done.
+  task start/done → chỉ ở bước build.   verify pass|fail → chỉ ở bước verify.
   task done   → conform.py trên file của task + test theo diff (affected.py). Trượt → không đánh done.
   task done   → conform không chạy được hoặc quá giờ cũng là trượt.
+  DỪNG:       → task trượt cổng 3 lần liên tiếp cùng loại lỗi, hoặc verify fail 3 lần liên tiếp: dừng, hỏi người dùng.
   feature step <tên> done → verify.md phải hết ô trống ngoài mục "## Người"; mục Người tuỳ chọn, không chặn, không đếm.
   verify --issue → chỉ nhận nhãn trong ISSUE_TAGS + toolchain.json "issue_tags".
   followup add → tối đa FOLLOWUP_MAX (toolchain.json "followup_max") followup mở mỗi feature; lỗi nặng không hẹn lại;
@@ -25,9 +37,11 @@ import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -38,7 +52,8 @@ FEATURES_REL = Path("docs/napoleon/features")
 SOURCES_REL = Path("docs/sources")
 SOURCES_SKIP = {".gitkeep", ".DS_Store"}
 STEPS = ["spec", "plan", "build", "verify", "done"]
-TASK_STATUS = ["todo", "in_progress", "done", "blocked"]
+QUICK = "_quick"                               # chỗ chứa việc nhỏ của /quick; NAME_RE không cho feature thật trùng tên
+TASK_STATUS = ["todo", "in_progress", "done", "blocked", "dropped"]
 NAME_RE = re.compile(r"^[a-z0-9-]+$")
 HUMAN_HEADING = re.compile(r"^##\s+Người\s*$", re.M)
 BOX_RE = re.compile(r"^\s*- \[( |x|X)\]\s*(.*)$")
@@ -50,7 +65,9 @@ TOOLCHAIN_REL = Path(".claude/instructions/toolchain.json")
 ISSUE_TAGS = ("hardcode", "ham-dai", "nhieu-tham-so", "thieu-test", "lech-spec", "lech-design", "chua-tra-doc",
               "trung-code", "hoi-quy", "co-khong-danh-tinh", "nuot-loi", "ban-sao-state", "giat")
 SEVERITY = {"vua": "vừa", "nhe": "nhẹ"}        # "nang" không hẹn lại được: phải sửa trong vòng verify
-FOLLOWUP_MAX = 5                               # followup mở tối đa mỗi feature; toolchain.json → "followup_max"
+TASK_STOP_AT = 3                               # task trượt cổng cùng loại lỗi chừng này lần liên tiếp → in DỪNG
+VERIFY_STOP_AT = 3                             # verify fail chừng này lần liên tiếp → in DỪNG
+FOLLOWUP_MAX = 5                              # followup mở tối đa mỗi feature; toolchain.json → "followup_max"
 
 
 def now():
@@ -88,8 +105,14 @@ def migrate(state):
             t.setdefault("checks", {})
             t.setdefault("routes", [])
             t.setdefault("base", "")
+            t.setdefault("dropped", "")
             t.setdefault("changed", [])
             t.setdefault("test", {})
+            t.setdefault("spans", [])
+            t.setdefault("new", [])
+            t.setdefault("reqs", [])
+            t.setdefault("symbols", [])
+            t.setdefault("gate_fail", no_gate_fail())
     state["version"] = VERSION
     return state
 
@@ -190,6 +213,47 @@ def get_task(feature, task_id):
         if t["id"] == task_id:
             return t
     die(f"không có task id {task_id}")
+
+
+def split_csv(text):
+    return [x.strip() for x in (text or "").split(",") if x.strip()]
+
+
+def norm_paths(text):
+    """Một file một cách viết: `./lib/a.dart` và `lib\\a.dart` không thành hai file khác nhau."""
+    out = []
+    for p in split_csv(text):
+        p = posixpath.normpath(p.replace("\\", "/"))
+        if p != "." and p not in out:
+            out.append(p)
+    return out
+
+
+def parse_ints(text, flag):
+    parts = split_csv(text)
+    if not all(x.isascii() and x.isdigit() and int(x) > 0 for x in parts):
+        die(f"{flag} phải là các số nguyên dương ngăn bằng dấu phẩy, vd 1,3")
+    return sorted({int(x) for x in parts})
+
+
+def no_gate_fail():
+    return {"kinds": [], "n": 0}
+
+
+def set_plan_fields(task, a):
+    """Cờ có mặt thì thay nguyên danh sách; file khai --new luôn nằm trong files."""
+    if a.reqs is not None:
+        task["reqs"] = parse_ints(a.reqs, "--reqs")
+    if a.files is not None:
+        task["files"] = norm_paths(a.files)
+    if a.new is not None:
+        if a.files is None:
+            # file mới khai lần trước chỉ vào files vì --new; đổi --new mà để lại thì plancheck đòi một file không ai tạo
+            task["files"] = [p for p in task["files"] if p not in task["new"]]
+        task["new"] = norm_paths(a.new)
+    if a.symbols is not None:
+        task["symbols"] = split_csv(a.symbols)
+    task["files"] += [p for p in task["new"] if p not in task["files"]]
 
 
 # ---- cổng ----
@@ -314,7 +378,9 @@ def brief_lines(state):
             continue
         cur = [t for t in f["tasks"] if t["status"] in ("in_progress", "blocked")]
         todo = sum(1 for t in f["tasks"] if t["status"] == "todo")
-        s = f"{name}: bước {f['step']}, {todo} task chờ"
+        if name == QUICK and not cur:
+            continue
+        s = "việc nhỏ (/quick)" if name == QUICK else f"{name}: bước {f['step']}, {todo} task chờ"
         if cur:
             t = cur[0]
             s += f", đang: #{t['id']} {t['title']}" + (f" [BLOCK: {t['blocker']}]" if t["status"] == "blocked" else "")
@@ -323,7 +389,10 @@ def brief_lines(state):
     if open_fu:
         lines.append(f"followup chờ: {len(open_fu)} — state.py followup list")
     if not lines:
-        lines.append("chưa có feature nào")
+        done = sum(1 for n in state["features"] if n != QUICK)
+        quick = sum(1 for t in state["features"].get(QUICK, {}).get("tasks", []) if t["status"] == "done")
+        s = f"không feature nào đang dở, {done} feature đã done" if done else "chưa có feature nào"
+        lines.append(s + (f"; {quick} việc nhỏ (/quick) đã xong" if quick else ""))
     return lines[:5]
 
 
@@ -336,15 +405,23 @@ def cmd_show(root, a):
         print("\n".join(brief_lines(state)))
         return
     for name, f in state["features"].items():
-        print(f"{name} [{f['step']}] cập nhật {f['updated']}")
-        for t in f["tasks"]:
-            note = f" ({t['blocker']})" if t["status"] == "blocked" else ""
+        tasks = f["tasks"]
+        if name == QUICK:
+            # việc nhỏ đã xong nằm trong implementation.md; in lại ở đây thì /where dài dần mãi
+            tasks = [t for t in tasks if t["status"] != "done"]
+            print(f"việc nhỏ (/quick): {len(f['tasks']) - len(tasks)} việc nhỏ đã xong")
+        else:
+            print(f"{name} [{f['step']}] cập nhật {f['updated']}")
+        for t in tasks:
+            note = f" ({t['blocker']})" if t["status"] == "blocked" else f" ({t['dropped']})" if t["status"] == "dropped" else ""
             print(f"  #{t['id']} {t['status']:<11} {t['title']}{note}")
     for x in open_followups(state):
         print("followup " + followup_line(x))
     ls = state["last_session"]
     if ls["feature"]:
         print(f"phiên trước ({ls['at']}): {ls['feature']} — {ls['note']}")
+    if not state["features"]:
+        print("chưa có feature nào")
 
 
 def sync_human(root, state, name):
@@ -368,6 +445,76 @@ def sync_human(root, state, name):
     return items
 
 
+def requirement_ids(root, name, headings=("Yêu cầu",)):
+    """Số của các yêu cầu đã viết thật dưới những mục `## <heading>`, theo thứ tự gặp; None khi chưa có spec.md.
+
+    Dòng placeholder `<…>` của template không tính. Nhận cả `4. …` lẫn `- 4. …` (mục "Kịch bản lần hai" là danh sách).
+    """
+    p = Path(root) / FEATURES_REL / name / "spec.md"
+    if not p.is_file():
+        return None
+    found, inside, section = [], False, 0
+    wanted = "|".join(re.escape(h) for h in headings)
+    text = unicodedata.normalize("NFC", p.read_text(encoding="utf-8-sig", errors="replace"))
+    for line in text.splitlines():
+        if re.match(r"##\s", line):
+            inside = bool(re.match(rf"##\s+(\d+\.\s*)?({wanted})", line))
+            section += 1
+            continue
+        m = re.match(r"^(\s*)(?:[-*]\s+)?(\d+)[.)]\s+(\S.*)$", line)
+        if inside and m and not re.fullmatch(r"<[^>]*>", m.group(3).strip()):
+            found.append((section, len(m.group(1).expandtabs(4)), int(m.group(2))))
+    # dòng đánh số thụt sâu hơn mức nông nhất của mục là chi tiết của yêu cầu phía trên, không phải yêu cầu
+    top = {}
+    for sec, indent, _ in found:
+        top[sec] = min(indent, top.get(sec, indent))
+    return [n for sec, indent, n in found if indent == top[sec]]
+
+
+def spec_requirements(root, name):
+    ids = requirement_ids(root, name)
+    return None if ids is None else len(ids)
+
+
+def gate_step(root, name, f, target):
+    """Chỉ tiến một bước, và chỉ khi bước hiện tại đã có sản phẩm của nó. Lùi thì luôn được."""
+    cur, new = STEPS.index(f["step"]), STEPS.index(target)
+    if new <= cur:
+        return
+    if new > cur + 1:
+        die(f"không nhảy bước: '{name}' đang ở {f['step']}, bước kế là {STEPS[cur + 1]}")
+    d = FEATURES_REL / name
+    live = [t for t in f["tasks"] if t["status"] != "dropped"]
+    undone = [t for t in live if t["status"] != "done"]
+    if target in ("build", "verify") and not live:
+        die(f"chưa sang {target} được: chưa có task nào (không tính task đã bỏ)\n→ state.py task add {name} \"<việc>\" --files <file>")
+    if target == "plan":
+        n = spec_requirements(root, name)
+        if not n:
+            die(f"chưa sang plan được: {d / 'spec.md'} " + ("chưa có" if n is None else "chưa có yêu cầu đánh số nào dưới mục '## Yêu cầu'")
+                + "\n→ viết spec rồi chạy lại")
+    elif target == "build":
+        if not (Path(root) / d / "plan.md").is_file():
+            die(f"chưa sang build được: chưa có {d / 'plan.md'}")
+        # auto không có người đọc plan trước khi build; tool không chạy được cũng là trượt
+        rc, out = run_tool(root, "plancheck.py", name, timeout=60)
+        if rc != 0:
+            die(f"chưa sang build được: plan chưa khớp\n{out}\n"
+                f"→ state.py task set {name} <id> --files/--new/--reqs/--symbols, hoặc sửa spec.md")
+    elif target in ("verify", "done") and undone:
+        die(f"chưa sang {target} được: còn {len(undone)} task chưa done: "
+            + ", ".join(f"#{t['id']} {t['status']}" for t in undone)
+            + (f"\n→ state.py task done {name} <id>; task blocked thì state.py task start {name} <id> rồi làm tiếp;"
+               f" task không còn cần thì hỏi người dùng rồi state.py task drop {name} <id> \"<lý do>\""
+               if target == "verify" else f"\n→ state.py feature step {name} build, làm xong task rồi verify lại"))
+    # pass ghi trước lần lùi về build không tính: code đã đổi sau lần verify đó
+    fresh = f["verify"][f.get("verify_from", 0):]
+    if target == "done" and (not fresh or fresh[-1]["result"] != "pass"):
+        last = fresh[-1]["result"] if fresh else "chưa ghi lần nào từ khi vào bước verify"
+        die(f"chưa sang done được: kết quả verify gần nhất: {last}\n"
+            f"→ verify đạt thì state.py verify {name} pass; trượt thì state.py feature step {name} build")
+
+
 def cmd_feature(root, a):
     state = load_state(root)
     if a.action == "add":
@@ -379,7 +526,10 @@ def cmd_feature(root, a):
     elif a.action == "step":
         if a.step not in STEPS:
             die(f"bước phải là một trong {STEPS}")
+        if a.name == QUICK:
+            die(f"'{QUICK}' là chỗ chứa việc nhỏ của /quick, không có bước\n→ đóng việc: state.py task done {QUICK} <id>")
         f = get_feature(state, a.name)
+        gate_step(root, a.name, f, a.step)
         if a.step == "done":
             boxes = verify_boxes(root, a.name)
             if boxes is None:
@@ -392,6 +542,8 @@ def cmd_feature(root, a):
             repeats = repeated_issues(state)
             if repeats:
                 print("lỗi lặp cần chặn bằng máy (chạy /retro): " + ", ".join(f"{k}×{v}" for k, v in repeats))
+        if a.step == "verify" and f["step"] != "verify":
+            f["verify_from"] = len(f["verify"])
         f["step"] = a.step
         f["updated"] = now()
     elif a.action == "show":
@@ -410,17 +562,83 @@ def repeated_issues(state):
     return sorted(((t, len(v)) for t, v in seen.items() if len(v) >= REPEAT_AT), key=lambda x: -x[1])
 
 
+def span_now():
+    """Có độ lệch múi giờ: usage.py so mốc này với transcript ghi UTC, kể cả khi đọc ở máy khác múi."""
+    return datetime.now().astimezone().replace(microsecond=0).isoformat()
+
+
+def close_span(task):
+    """Quãng làm việc [start, end] là mốc để usage.py cộng thời gian và token của task."""
+    if task["spans"] and not task["spans"][-1][1]:
+        task["spans"][-1][1] = span_now()
+
+
+def new_task(feature, title, a):
+    tid = max([t["id"] for t in feature["tasks"]], default=0) + 1
+    t = {"id": tid, "title": title, "status": "todo", "files": [], "blocker": "",
+         "commit": "", "checks": {}, "routes": split_csv(a.routes), "base": "", "changed": [], "test": {},
+         "spans": [], "new": [], "reqs": [], "symbols": [], "gate_fail": no_gate_fail()}
+    set_plan_fields(t, a)
+    feature["tasks"].append(t)
+    return t
+
+
+def start_task(root, state, t):
+    # mở lại task đã done: mốc mới, để diff và (+n) không ôm việc của các task đóng sau nó
+    if not t["base"] or t["status"] == "done":
+        t["base"] = git_head(root)
+    t["status"], t["blocker"], t["dropped"], t["gate_fail"] = "in_progress", "", "", no_gate_fail()
+    if not (t["spans"] and not t["spans"][-1][1]):
+        # task khác bỏ dở mà quãng còn mở sẽ ôm token của task này
+        for other in (x for ft in state["features"].values() for x in ft["tasks"]):
+            close_span(other)
+        t["spans"].append([span_now(), ""])
+    if dirty_outside_napoleon(root):
+        print("cảnh báo: cây làm việc còn thay đổi chưa commit — commit task trước để diff của task này không gộp",
+              file=sys.stderr)
+
+
+def cmd_quick(root, a):
+    """Việc nhỏ không cần spec/plan vẫn phải có mốc diff và đi qua cổng task done."""
+    title = a.title.strip()
+    if not title:
+        die("quick cần mô tả việc: state.py quick \"<việc>\" [--files a,b]")
+    state = load_state(root)
+    f = state["features"].setdefault(QUICK, {"step": "build", "tasks": [], "verify": [], "human": [], "updated": now()})
+    # hai việc nhỏ cùng mở thì diff và test theo diff của chúng gộp vào nhau
+    for cur in (x for x in f["tasks"] if x["status"] == "in_progress"):
+        die(f"việc nhỏ #{cur['id']} còn dở: {cur['title']}\n→ đóng: state.py task done {QUICK} {cur['id']}"
+            f" · gác lại: state.py task block {QUICK} {cur['id']} \"<lý do>\"")
+    t = new_task(f, title, a)
+    start_task(root, state, t)
+    f["updated"] = now()
+    save_state(root, state)
+    print(t["id"])
+
+
 def cmd_task(root, a):
     state = load_state(root)
     f = get_feature(state, a.feature)
     if a.action == "add":
-        tid = max([t["id"] for t in f["tasks"]], default=0) + 1
-        files = [x.strip() for x in (a.files or "").split(",") if x.strip()]
-        routes = [x.strip() for x in (a.routes or "").split(",") if x.strip()]
-        f["tasks"].append({"id": tid, "title": a.title, "status": "todo", "files": files, "blocker": "",
-                           "commit": "", "checks": {}, "routes": routes, "base": "", "changed": [], "test": {}})
-        print(tid)
-    elif a.action == "done":
+        if f["step"] == "done":
+            die(f"'{a.feature}' đã done, task thêm vào sẽ không ai thấy\n→ state.py feature step {a.feature} build rồi task add")
+        print(new_task(f, a.title, a)["id"])
+        save_state(root, state)
+        return
+    if a.action == "set":
+        if f["step"] == "done":
+            die(f"'{a.feature}' đã done\n→ state.py feature step {a.feature} build rồi task set")
+        if all(v is None for v in (a.files, a.new, a.reqs, a.symbols)):
+            die("task set cần ít nhất một cờ: --files, --new, --reqs, --symbols")
+        set_plan_fields(get_task(f, a.id), a)
+        f["updated"] = now()
+        save_state(root, state)
+        return
+    if a.action in ("start", "done") and f["step"] != "build":
+        back = STEPS.index(f["step"]) > STEPS.index("build")
+        die(f"task chỉ {a.action} được ở bước build; '{a.feature}' đang ở {f['step']}\n→ state.py feature step {a.feature} "
+            + ("build" if back else "<bước kế> (cổng sẽ nói còn thiếu gì)"))
+    if a.action == "done":
         t = get_task(f, a.id)
         base = t["base"] or git_head(root)
         if not t["base"]:
@@ -449,22 +667,31 @@ def cmd_task(root, a):
         t["checks"], t["test"] = checks, detail
         t["changed"] = merge_changed(t["changed"], changed) if t["commit"] else changed
         if failed:
+            kinds = sorted(x.split(":", 1)[0] for x in failed)
+            # đổi loại lỗi là đang tiến; cùng loại lặp lại là kẹt
+            n = t["gate_fail"]["n"] + 1 if t["gate_fail"]["kinds"] == kinds else 1
+            t["gate_fail"] = {"kinds": kinds, "n": n}
             save_state(root, state)            # giữ kết quả kiểm để phiên sau đọc được
-            die("task chưa done — sửa rồi chạy lại:\n- " + "\n- ".join(failed))
-        t["status"], t["blocker"] = "done", ""
+            stop = (f"\nDỪNG: task #{t['id']} trượt cổng {n} lần liên tiếp ({', '.join(kinds)}) → "
+                    f"state.py task block {a.feature} {t['id']} \"<lý do>\" rồi hỏi người dùng") if n % TASK_STOP_AT == 0 else ""
+            die("task chưa done — sửa rồi chạy lại:\n- " + "\n- ".join(failed) + stop)
+        t["status"], t["blocker"], t["dropped"], t["gate_fail"] = "done", "", "", no_gate_fail()
         t["commit"] = git_head(root)
+        close_span(t)
     else:
         t = get_task(f, a.id)
         if a.action == "start":
-            # mở lại task đã done: mốc mới, để diff và (+n) không ôm việc của các task đóng sau nó
-            if not t["base"] or t["status"] == "done":
-                t["base"] = git_head(root)
-            t["status"], t["blocker"] = "in_progress", ""
-            if dirty_outside_napoleon(root):
-                print("cảnh báo: cây làm việc còn thay đổi chưa commit — commit task trước để diff của task này không gộp",
-                      file=sys.stderr)
+            start_task(root, state, t)
         elif a.action == "block":
             t["status"], t["blocker"] = "blocked", a.reason
+            close_span(t)
+        elif a.action == "drop":
+            if f["step"] == "done" or t["status"] == "done":
+                die("việc đã xong thì không bỏ được: task done giữ nguyên, feature done thì state.py feature step <tên> build trước")
+            if not a.reason.strip():
+                die("task drop cần lý do: ai quyết bỏ, vì sao")
+            t["status"], t["blocker"], t["dropped"] = "dropped", "", a.reason.strip()
+            close_span(t)
     f["updated"] = now()
     save_state(root, state)
 
@@ -472,6 +699,9 @@ def cmd_task(root, a):
 def cmd_verify(root, a):
     state = load_state(root)
     f = get_feature(state, a.feature)
+    if f["step"] != "verify":
+        die(f"kết quả verify chỉ ghi được ở bước verify; '{a.feature}' đang ở {f['step']}\n"
+            f"→ state.py feature step {a.feature} verify")
     extra = [t for t in toolchain(root).get("issue_tags") or [] if isinstance(t, str)]
     known = [*ISSUE_TAGS, *extra]
     unknown = sorted(set(a.issue or []) - set(known))
@@ -486,7 +716,15 @@ def cmd_verify(root, a):
     save_state(root, state)
     print(f"verify lần {rounds}: {a.result}" + (f" — {', '.join(sorted(set(a.issue or [])))}" if a.issue else ""))
     if a.result == "fail":
-        print(f"→ về bước build: state.py feature step {a.feature} build")
+        streak = 0
+        for r in reversed(f["verify"]):
+            if r["result"] != "fail":
+                break
+            streak += 1
+        if streak % VERIFY_STOP_AT == 0:
+            print(f"DỪNG: verify fail {streak} lần liên tiếp → hỏi người dùng trước khi sửa tiếp", file=sys.stderr)
+        else:
+            print(f"→ về bước build: state.py feature step {a.feature} build")
     for tag, n in repeated_issues(state):
         if tag in (a.issue or []):
             print(f"lỗi '{tag}' đã gặp ở {n} feature → /retro để chặn bằng máy")
@@ -603,12 +841,26 @@ def main(argv=None):
     x = fe.add_parser("show"); x.add_argument("name")
 
     ta = sub.add_parser("task").add_subparsers(dest="action", required=True)
-    x = ta.add_parser("add"); x.add_argument("feature"); x.add_argument("title"); x.add_argument("--files"); x.add_argument("--routes")
+    x = ta.add_parser("add"); x.add_argument("feature"); x.add_argument("title"); x.add_argument("--routes")
+    y = ta.add_parser("set"); y.add_argument("feature"); y.add_argument("id", type=int)
+    for sp in (x, y):
+        sp.add_argument("--files", help="file task đụng tới, ngăn bằng dấu phẩy")
+        sp.add_argument("--new", help="file task sẽ tạo (chưa tồn tại)")
+        sp.add_argument("--reqs", help="số yêu cầu trong spec.md mà task nhận, vd 1,3")
+        sp.add_argument("--symbols", help="symbol đã có mà task sẽ sửa; plancheck.py tra trong index codegraph")
     x = ta.add_parser("start"); x.add_argument("feature"); x.add_argument("id", type=int)
     x = ta.add_parser("done"); x.add_argument("feature"); x.add_argument("id", type=int)
     x.add_argument("--skip-tests", action="store_true"); x.add_argument("--skip-conform", action="store_true")
     x.add_argument("--timeout", type=int, default=900)
     x = ta.add_parser("block"); x.add_argument("feature"); x.add_argument("id", type=int); x.add_argument("reason")
+    x = ta.add_parser("drop"); x.add_argument("feature"); x.add_argument("id", type=int); x.add_argument("reason")
+
+    qu = sub.add_parser("quick")
+    qu.add_argument("title")
+    qu.add_argument("--files", help="file sẽ sửa, kể cả file test; ngăn bằng dấu phẩy")
+    qu.add_argument("--new", help="file sẽ tạo (chưa tồn tại), ngăn bằng dấu phẩy")
+    qu.add_argument("--symbols")
+    qu.set_defaults(reqs=None, routes=None)
 
     ve = sub.add_parser("verify")
     ve.add_argument("feature"); ve.add_argument("result", choices=["pass", "fail"])
@@ -635,7 +887,7 @@ def main(argv=None):
     if a.cmd == "human" and a.action == "tick" and a.n is None:
         die("thiếu số thứ tự: state.py human <feature> tick <n>")
     fn = {"init": cmd_init, "show": cmd_show, "feature": cmd_feature, "task": cmd_task, "verify": cmd_verify,
-          "human": cmd_human, "followup": cmd_followup, "session": cmd_session, "sources": cmd_sources}[a.cmd]
+          "human": cmd_human, "followup": cmd_followup, "quick": cmd_quick, "session": cmd_session, "sources": cmd_sources}[a.cmd]
     fn(a.root, a)
 
 

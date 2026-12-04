@@ -143,6 +143,17 @@ class ConformTest(unittest.TestCase):
             self.assertIn("khong-co-loai", r.stderr)
             self.assertNotIn("Traceback", r.stderr)
 
+    def test_glob_given_as_list_exit2_with_the_rule_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            rules = Path(d) / "rules.json"
+            rules.write_text(json.dumps({"rules": [{"id": "mau", "type": "forbidden-pattern", "in": ["lib/**"],
+                                                    "regex": "x"}]}))
+            r = run("--root", str(FIX), "--rules", str(rules))
+            self.assertEqual(r.returncode, 2)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertIn("rule mau", r.stderr)
+            self.assertIn("một chuỗi glob", r.stderr)
+
     def test_bad_regex_exit2(self):
         with tempfile.TemporaryDirectory() as d:
             rules = Path(d) / "rules.json"
@@ -187,6 +198,21 @@ class NewRuleTypesTest(unittest.TestCase):
     def violations(self, *rules, exclude=None, extra=()):
         r = run("--root", str(self.root), "--rules", self.rules(*rules, exclude=exclude), "--json", *extra)
         return json.loads(r.stdout)
+
+    def test_location_accepts_a_glob_for_any_feature(self):
+        self.write("lib/features/login/presentation/bloc/login_bloc.dart", "class LoginBloc {}\n")
+        self.write("lib/features/login/data/stray_bloc.dart", "class StrayBloc {}\n")
+        rule = {"id": "bloc-in-presentation", "type": "location", "pattern": "*_bloc.dart",
+                "must_be_under": "lib/**/presentation/"}
+        v = self.violations(rule)
+        self.assertEqual([x["path"] for x in v], ["lib/features/login/data/stray_bloc.dart"])
+        self.assertIn("lib/**/presentation/", v[0]["message"])
+
+    def test_forbidden_import_honours_allow(self):
+        rule = {"id": "theme-only-in-core", "type": "forbidden-import", "in": "lib/**",
+                "forbid": ["package:app/core/theme/**"], "allow": ["lib/features/login/**"]}
+        self.write("lib/features/home/home_page.dart", "import 'package:app/core/theme/colors.dart';\n")
+        self.assertEqual([x["path"] for x in self.violations(rule)], ["lib/features/home/home_page.dart"])
 
     def test_forbidden_pattern_skips_comments_and_honours_allow(self):
         v = self.violations({"id": "color", "type": "forbidden-pattern", "in": "lib/**", "regex": r"Color\(0x",
@@ -297,6 +323,15 @@ class CoverageTest(unittest.TestCase):
                          "# Quy ước\n- File ≤ 400 dòng. `[rule: max-400]`\n")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("không khớp file nào", r.stdout)
+
+    def test_dead_rule_warning_tells_missing_folder_from_wrong_glob(self):
+        conv = "# Quy ước\n- A. `[rule: a]`\n- B. `[rule: b]`\n"
+        r = self.run_cov([{"id": "a", "type": "max-lines", "in": "**/presentation/**", "max": 400},
+                          {"id": "b", "type": "max-lines", "in": "lib/**/*.kt", "max": 400}], conv)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("rule a: glob '**/presentation/**' không khớp file nào — chưa có thư mục 'presentation/'", r.stdout)
+        self.assertIn("rule b: glob 'lib/**/*.kt' không khớp file nào — thư mục có, chưa file nào khớp", r.stdout)
+        self.assertIn("2 cảnh báo (1 vì thư mục chưa có)", r.stdout)
 
     def test_manual_section_needs_no_tag(self):
         r = self.run_cov([{"id": "max-400", "type": "max-lines", "in": "lib/**", "max": 400}],

@@ -16,7 +16,7 @@ DB_REL = Path(".codegraph/codegraph.db")
 @contextmanager
 def open_db(root):
     """Context manager: sqlite3.Connection chỉ đọc, hoặc None nếu không có/không mở được DB."""
-    db = Path(root) / DB_REL
+    db = (Path(root) / DB_REL).resolve()         # as_uri() từ chối đường dẫn tương đối (tool chạy không kèm --root)
     if not db.exists():
         yield None
         return
