@@ -213,6 +213,24 @@ class DocsTest(unittest.TestCase):
         self.assertIn("Báo xong kèm phần chưa làm", claude)
         self.assertIn("chưa kiểm", claude)
 
+    def test_auto_loop_is_documented(self):
+        """Auto là mặc định: quy tắc, skill, lệnh và template phải cùng nói một điều."""
+        claude = (C / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertNotIn("mỗi lượt một bước", claude)
+        for s in ("chạy liền tới `done`", "Tự quyết", "khó đảo ngược", "DỪNG"):
+            self.assertIn(s, claude, s)
+        loop = (C / "skills/feature-loop/SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("dừng chờ người dùng", loop)
+        self.assertNotIn("chưa duyệt bước này", loop)
+        for s in ("## Khi nào dừng", "## Tự quyết hay hỏi", "plancheck.py", "--reqs", "--new", "task set",
+                  "DỪNG", "session note"):
+            self.assertIn(s, loop, s)
+        cmd = (C / "commands/feature.md").read_text(encoding="utf-8")
+        self.assertIn("tới `done`", cmd)
+        self.assertIn("--reqs", cmd)
+        self.assertIn("## Tự quyết", (C / "templates/spec.md").read_text(encoding="utf-8"))
+        self.assertIn("--reqs", (C / "templates/plan.md").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

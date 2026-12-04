@@ -87,7 +87,7 @@ Kịch bản chạy tay đầy đủ 15 phút: [tests/smoke.md](tests/smoke.md).
 | `/map-codebase` | Index codegraph, quét từng thư mục, chạy `audit.py` | `docs/napoleon/codebase-report.md`: số liệu (máy) tách khỏi nhận xét (agent), kèm 3–5 câu hỏi cho bạn |
 | `/start-build [mô tả \| đường dẫn tài liệu]` | Đọc `docs/sources/`, phỏng vấn 8 chủ đề một câu một lần. Quy ước không hỏi từng cái: baseline chung + theo stack, bạn chỉ bổ sung | `.claude/instructions/` (project, architecture, conventions, module-map, rules.json, toolchain.json, ADR), khung thư mục rỗng, `features.md`, `state.json` |
 | `/setup-agents` | Đọc `instructions/` | `.claude/rules/*.md` theo path, `skills/project-new-feature`, `commands/project-*` cho tác vụ lặp, agent chỉ khi có lý do. Chạy lại được |
-| `/feature <tên> [bước]` | Làm một bước: spec → plan → build → verify → done | `docs/napoleon/features/<tên>/{spec,plan,verify}.md`, `state.json` |
+| `/feature <tên> [bước]` | Chạy liền spec → plan → build → verify → done; kèm bước thì chỉ làm bước đó. Câu hỏi kỹ thuật đảo ngược được thì tự quyết và ghi lại; chỉ dừng hỏi việc khó đảo ngược, sản phẩm/UX, hoặc khi tool in `DỪNG` | `docs/napoleon/features/<tên>/{spec,plan,verify}.md`, `state.json` |
 | `/where` | `state.py show` + journal | Không suy luận thêm. Không đặt tên `/status` vì trùng lệnh có sẵn của Claude Code |
 | `/stack` | `stack.py` đọc manifest + lockfile | `docs/napoleon/stack.md`: Flutter/Dart, Android (compile/target/minSdk, AGP, Kotlin, Gradle), iOS target, thư viện kèm phiên bản đang dùng và vai trò. Ghi chú của bạn bên dưới khối sinh được giữ |
 | `/perf <màn\|flow>` | Cần máy Android thật cắm sẵn, bản release. Khai ca đo, `perf.py` đo mốc, agent `perf-hunter` chỉ nghi phạm, sửa từng thứ một và đo lại; thay đổi "trong nhiễu" bị hoàn lại | Ca trong `toolchain.json`, baseline ở `docs/napoleon/perf.json`, mỗi sửa có ích một commit |
@@ -118,7 +118,7 @@ Verify ba lớp, lớp nào máy làm được thì máy làm:
 
 Ba chỗ chặn bằng code, không chặn bằng chữ:
 
-- `state.py feature step` chỉ cho tiến một bước mỗi lần (lùi thì được) và chỉ khi bước hiện tại đã có sản phẩm: sang `plan` cần `spec.md` có yêu cầu đánh số, sang `build` cần `plan.md` và ít nhất một task, sang `verify` cần mọi task `done`, sang `done` cần lần `state.py verify` gần nhất là `pass`. `task start`/`task done` chỉ chạy ở bước `build`; `state.py verify` chỉ ghi ở bước `verify`.
+- `state.py feature step` chỉ cho tiến một bước mỗi lần (lùi thì được) và chỉ khi bước hiện tại đã có sản phẩm: sang `plan` cần `spec.md` có yêu cầu đánh số, sang `build` cần `plan.md`, ít nhất một task và `plancheck.py` đạt (file task khai có thật, mọi yêu cầu trong spec có task nhận, symbol có trong index codegraph), sang `verify` cần mọi task `done`, sang `done` cần lần `state.py verify` gần nhất là `pass`. `task start`/`task done` chỉ chạy ở bước `build`; `state.py verify` chỉ ghi ở bước `verify`.
 - `state.py task done` tự chạy `conform.py` trên file của task và test theo diff; trượt thì task không được đánh done.
 - `state.py feature step <tên> done` đọc `verify.md`: còn ô trống ngoài mục "Người" thì không cho sang `done`.
 
@@ -142,7 +142,8 @@ Nằm trong [`.claude/CLAUDE.md`](.claude/CLAUDE.md), dưới 100 dòng, luôn n
 | Viết ít nhất mà đủ: codebase → thư viện chuẩn → thư viện đã cài → một dòng → tối thiểu; không thêm gì ngoài spec | bước build của `feature-loop`; verifier có mục "Code thừa"; ô "Không có code thừa so với spec" trong `verify.md` chặn `done` |
 | Báo xong kèm phần chưa làm: đã bỏ qua gì, chưa kiểm gì, rủi ro nào | `CLAUDE.md`; chưa có chỗ chặn bằng máy |
 | Thiết kế là luật (kiến trúc lẫn UI); muốn lệch → hỏi → ADR | `architecture.md`, `module-map.md`, mục "Design nguồn" trong spec; `audit.py` bắt vượt ranh giới; verifier đối chiếu design |
-| Mơ hồ → hỏi một câu trắc nghiệm, dừng chờ | mọi skill; không có đường "tự quyết" |
+| Mơ hồ → phân loại: đảo ngược được thì tự quyết và ghi lại; khó đảo ngược hoặc sản phẩm/UX thì hỏi một câu trắc nghiệm, dừng chờ | `CLAUDE.md`; mục "Tự quyết hay hỏi" của skill vòng feature; mục `## Tự quyết` trong spec |
+| Vòng tự chạy dừng đúng lúc | `state.py` in `DỪNG:` khi một task trượt cổng 3 lần liên tiếp cùng loại lỗi hoặc verify fail 3 lần liên tiếp |
 | Một nguồn sự thật cho state dùng ở ≥ 2 nơi; nơi khác quan sát | bảng "Nguồn sự thật dùng chung" trong `architecture.md`, chốt ở `/start-build`; verifier kiểm |
 | Logic tái dùng → manager class, ngoài `presentation/`, có test, một việc | `rules.json` naming + location; bảng "Logic tái dùng" |
 | Trạng thái và số liệu chỉ qua tool | `state.py`, `audit.py`, `report.py`; hook chặn Write/Edit vào `state.json` |

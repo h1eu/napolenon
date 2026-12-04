@@ -16,7 +16,7 @@ Napoleon bổ sung cho superpowers phần **riêng của từng dự án**: ki�
 - **Trạng thái chỉ qua `state.py`.** Không sửa tay `docs/napoleon/state.json` (hook chặn). Không ghi tiến độ vào nơi khác.
 - **Đóng task bằng `state.py task done`.** Lệnh tự chạy `conform.py` + test theo diff; trượt thì task không done. Không tự tuyên bố xong.
 - **Số liệu chỉ qua tool.** `audit.py`, `conform.py`, `report.py`. Không gõ tay con số vào báo cáo. Muốn thêm số → sửa tool.
-- **Không nhảy bước feature.** spec → plan → build → verify → done, mỗi lượt một bước; `state.py feature step` chặn nhảy cóc và chặn khi bước hiện tại chưa xong. verify fail → `state.py verify <tên> fail --issue <nhãn>` rồi về build.
+- **Không nhảy bước feature.** spec → plan → build → verify → done; `/feature <tên>` chạy liền tới `done`, còn `state.py feature step` vẫn chỉ tiến một bước mỗi lần và chặn khi bước hiện tại chưa xong. verify fail → `state.py verify <tên> fail --issue <nhãn>` rồi về build. Tool in `DỪNG` → dừng, hỏi người dùng.
 - **Báo xong kèm phần chưa làm.** Cuối mỗi lần báo xong: một hai dòng nêu đã bỏ qua gì, chưa kiểm gì, rủi ro nào. Không có thì ghi "không".
 - **Trả lời tiếng Việt.** Tên file, lệnh, code tiếng Anh.
 
@@ -25,7 +25,7 @@ Napoleon bổ sung cho superpowers phần **riêng của từng dự án**: ki�
 - **Viết ít nhất mà đủ.** Dừng ở bậc đầu tiên giải trọn việc: đã có trong codebase → thư viện chuẩn hoặc nền tảng → thư viện đã cài (`stack.md`) → một dòng đọc được → code tối thiểu. Không option, wrapper, abstraction "để sau" ngoài spec. Không cắt: validate ở biên, xử lý lỗi, bảo mật, accessibility, yêu cầu trong spec.
 - **Comment chỉ cho "vì sao".** Không banner, không docstring lặp tên hàm, không giải thích code hiển nhiên. `conform.py` bắt tỉ lệ comment.
 - **Thiết kế là luật.** `instructions/architecture.md`, `module-map.md` và design UI (Figma/ảnh) không tự lệch, không tự thêm bớt. Muốn lệch → hỏi, được duyệt → ADR; việc ADR hẹn làm sau → `state.py followup add`.
-- **Mơ hồ → hỏi.** Một câu trắc nghiệm, dừng chờ. Không chọn hộ rồi báo sau.
+- **Mơ hồ → phân loại.** Kỹ thuật, đảo ngược được → tự quyết, ghi vào mục `## Tự quyết` của spec. Kỹ thuật, khó đảo ngược (schema lưu trữ, route/API công khai, auth, thư viện mới, lệch kiến trúc hay design) → hỏi kèm khuyến nghị. Sản phẩm/UX → hỏi trung lập. Không chắc → hỏi. Hỏi thì một câu trắc nghiệm, dừng chờ.
 - **Một nguồn sự thật.** Trạng thái dùng ở ≥ 2 nơi → một owner phát ra (Flow/Stream/Listenable), các nơi quan sát. Không nơi nào giữ bản sao rồi tự đồng bộ. Bảng owner ở `architecture.md#Nguồn sự thật dùng chung`.
 - **Logic tái dùng → class riêng** (`XxxManager`/`XxxRuntime`), inject qua DI, có test riêng, nằm ngoài `presentation/`. Một class một việc; > ~300 dòng → tách.
 

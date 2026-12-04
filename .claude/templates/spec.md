@@ -30,7 +30,7 @@ Mỗi dòng một yêu cầu kiểm được. Verifier đối chiếu từng s�
 - <không có dữ liệu → …>
 
 ## Kịch bản lần hai
-Mỗi dòng là một yêu cầu có test, đánh số nối tiếp mục "Yêu cầu". Không áp dụng thì ghi "không áp dụng — vì …".
+Mỗi dòng áp dụng là một yêu cầu có test: viết dạng `- <số>. …`, đánh số nối tiếp mục "Yêu cầu" (cổng sang build đòi có task nhận số đó). Không áp dụng thì bỏ số, ghi "không áp dụng — vì …".
 - Gọi lại khi lần trước chưa về (bấm hai lần, kéo làm mới khi đang tải) → <…>
 - Mất mạng rồi có lại → <màn hình tự hồi phục hay cần bấm gì>
 - Xung đột / lỗi rồi thử lại → <thay đổi chưa gửi của người dùng đi đâu>
@@ -40,6 +40,10 @@ Mỗi dòng là một yêu cầu có test, đánh số nối tiếp mục "Yêu 
 ## Ngân sách hiệu năng
 Chỉ ghi tên ca; thao tác và ngưỡng nằm ở `toolchain.json` mục `perf.cases` (một nguồn). Feature không có cuộn, vuốt hay animation → ghi "không áp dụng — vì …".
 - `<tên-ca>` — <màn nào, thao tác gì>
+
+## Tự quyết
+Câu hỏi kỹ thuật, đảo ngược được, đã chọn không hỏi. Muốn đổi: sửa dòng đó rồi chạy lại `/feature <tên> plan`. Không có thì ghi "không".
+- <câu hỏi> → <chọn> · đảo lại: <vì sao rẻ>
 
 ## Câu hỏi đã chốt
 - <câu hỏi> → <trả lời của người dùng>
