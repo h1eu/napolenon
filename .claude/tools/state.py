@@ -37,6 +37,7 @@ import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -222,10 +223,8 @@ def norm_paths(text):
     """Một file một cách viết: `./lib/a.dart` và `lib\\a.dart` không thành hai file khác nhau."""
     out = []
     for p in split_csv(text):
-        p = p.replace("\\", "/")
-        while p.startswith("./"):
-            p = p[2:]
-        if p and p not in out:
+        p = posixpath.normpath(p.replace("\\", "/"))
+        if p != "." and p not in out:
             out.append(p)
     return out
 
@@ -248,6 +247,9 @@ def set_plan_fields(task, a):
     if a.files is not None:
         task["files"] = norm_paths(a.files)
     if a.new is not None:
+        if a.files is None:
+            # file mới khai lần trước chỉ vào files vì --new; đổi --new mà để lại thì plancheck đòi một file không ai tạo
+            task["files"] = [p for p in task["files"] if p not in task["new"]]
         task["new"] = norm_paths(a.new)
     if a.symbols is not None:
         task["symbols"] = split_csv(a.symbols)
@@ -415,6 +417,8 @@ def cmd_show(root, a):
     ls = state["last_session"]
     if ls["feature"]:
         print(f"phiên trước ({ls['at']}): {ls['feature']} — {ls['note']}")
+    if not state["features"]:
+        print("chưa có feature nào")
 
 
 def sync_human(root, state, name):
@@ -446,17 +450,22 @@ def requirement_ids(root, name, headings=("Yêu cầu",)):
     p = Path(root) / FEATURES_REL / name / "spec.md"
     if not p.is_file():
         return None
-    ids, inside = [], False
+    found, inside, section = [], False, 0
     wanted = "|".join(re.escape(h) for h in headings)
     text = unicodedata.normalize("NFC", p.read_text(encoding="utf-8-sig", errors="replace"))
     for line in text.splitlines():
         if re.match(r"##\s", line):
             inside = bool(re.match(rf"##\s+(\d+\.\s*)?({wanted})", line))
+            section += 1
             continue
-        m = re.match(r"^\s*(?:[-*]\s+)?(\d+)[.)]\s+(\S.*)$", line)
-        if inside and m and not re.fullmatch(r"<[^>]*>", m.group(2).strip()):
-            ids.append(int(m.group(1)))
-    return ids
+        m = re.match(r"^(\s*)(?:[-*]\s+)?(\d+)[.)]\s+(\S.*)$", line)
+        if inside and m and not re.fullmatch(r"<[^>]*>", m.group(3).strip()):
+            found.append((section, len(m.group(1).expandtabs(4)), int(m.group(2))))
+    # dòng đánh số thụt sâu hơn mức nông nhất của mục là chi tiết của yêu cầu phía trên, không phải yêu cầu
+    top = {}
+    for sec, indent, _ in found:
+        top[sec] = min(indent, top.get(sec, indent))
+    return [n for sec, indent, n in found if indent == top[sec]]
 
 
 def spec_requirements(root, name):
@@ -661,7 +670,7 @@ def cmd_task(root, a):
             t["gate_fail"] = {"kinds": kinds, "n": n}
             save_state(root, state)            # giữ kết quả kiểm để phiên sau đọc được
             stop = (f"\nDỪNG: task #{t['id']} trượt cổng {n} lần liên tiếp ({', '.join(kinds)}) → "
-                    f"state.py task block {a.feature} {t['id']} \"<lý do>\" rồi hỏi người dùng") if n >= TASK_STOP_AT else ""
+                    f"state.py task block {a.feature} {t['id']} \"<lý do>\" rồi hỏi người dùng") if n % TASK_STOP_AT == 0 else ""
             die("task chưa done — sửa rồi chạy lại:\n- " + "\n- ".join(failed) + stop)
         t["status"], t["blocker"], t["dropped"], t["gate_fail"] = "done", "", "", no_gate_fail()
         t["commit"] = git_head(root)
@@ -709,8 +718,8 @@ def cmd_verify(root, a):
             if r["result"] != "fail":
                 break
             streak += 1
-        if streak >= VERIFY_STOP_AT:
-            print(f"DỪNG: verify fail {streak} lần liên tiếp → hỏi người dùng trước khi sửa tiếp")
+        if streak % VERIFY_STOP_AT == 0:
+            print(f"DỪNG: verify fail {streak} lần liên tiếp → hỏi người dùng trước khi sửa tiếp", file=sys.stderr)
         else:
             print(f"→ về bước build: state.py feature step {a.feature} build")
     for tag, n in repeated_issues(state):
@@ -845,7 +854,9 @@ def main(argv=None):
 
     qu = sub.add_parser("quick")
     qu.add_argument("title")
-    qu.add_argument("--files"); qu.add_argument("--new"); qu.add_argument("--symbols")
+    qu.add_argument("--files", help="file sẽ sửa, kể cả file test; ngăn bằng dấu phẩy")
+    qu.add_argument("--new", help="file sẽ tạo (chưa tồn tại), ngăn bằng dấu phẩy")
+    qu.add_argument("--symbols")
     qu.set_defaults(reqs=None, routes=None)
 
     ve = sub.add_parser("verify")

@@ -881,6 +881,25 @@ class TaskFieldsTest(unittest.TestCase):
         self.assertEqual(t["symbols"], ["LoginCubit", "AuthRepo"])
         self.assertEqual(t["gate_fail"], {"kinds": [], "n": 0})
 
+    def test_paths_have_one_spelling(self):
+        run(self.root, "task", "add", "login", "a", "--files", r"lib/./a.dart,.//lib/a.dart,lib\x\..\a.dart,lib/b.dart/,.")
+        self.assertEqual(self.task()["files"], ["lib/a.dart", "lib/b.dart"])
+
+    def test_replacing_new_drops_the_old_new_file_from_files(self):
+        run(self.root, "task", "add", "login", "a", "--files", "lib/a.dart", "--new", "lib/old.dart")
+        run(self.root, "task", "set", "login", "1", "--new", "lib/fresh.dart")
+        t = self.task()
+        self.assertEqual((t["files"], t["new"]), (["lib/a.dart", "lib/fresh.dart"], ["lib/fresh.dart"]))
+        run(self.root, "task", "set", "login", "1", "--files", "lib/a.dart,lib/fresh.dart", "--new", "")
+        t = self.task()
+        self.assertEqual((t["files"], t["new"]), (["lib/a.dart", "lib/fresh.dart"], []))     # --files nói rõ thì giữ
+
+    def test_show_says_so_when_there_is_nothing(self):
+        d = tempfile.TemporaryDirectory()
+        run(Path(d.name), "init")
+        self.assertEqual(run(Path(d.name), "show").stdout.strip(), "chưa có feature nào")
+        d.cleanup()
+
     def test_bad_reqs_is_one_line_and_changes_nothing(self):
         for bad in ("1,a", "0", "-2", "1.5"):
             r = run(self.root, "task", "add", "login", "a", f"--reqs={bad}")
@@ -1043,6 +1062,10 @@ class StopSignalTest(unittest.TestCase):
         self.assertIn("DỪNG: task #1 trượt cổng 3 lần liên tiếp (conform)", err)
         self.assertIn("state.py task block login 1", err)
         self.assertEqual(self.gate_fail(), {"kinds": ["conform"], "n": 3})
+        # người dùng bảo làm tiếp: không nhắc lại mỗi lần, tới bội số kế mới dừng nữa
+        self.assertNotIn("DỪNG", self.fail_done())
+        self.assertNotIn("DỪNG", self.fail_done())
+        self.assertIn("trượt cổng 6 lần liên tiếp", self.fail_done())
 
     def test_restart_resets_counter(self):
         self.fail_done()
@@ -1067,11 +1090,14 @@ class StopSignalTest(unittest.TestCase):
 
     def test_third_verify_fail_says_stop(self):
         force_step(self.root, "login", "verify")
-        outs = [run(self.root, "verify", "login", "fail", "--issue", "lech-spec").stdout for _ in range(3)]
-        self.assertIn("về bước build", outs[0])
-        self.assertNotIn("DỪNG", outs[1])
-        self.assertIn("DỪNG: verify fail 3 lần liên tiếp", outs[2])
-        self.assertNotIn("về bước build", outs[2])
+        rs = [run(self.root, "verify", "login", "fail", "--issue", "lech-spec") for _ in range(4)]
+        self.assertIn("về bước build", rs[0].stdout)
+        self.assertNotIn("DỪNG", rs[1].stdout + rs[1].stderr)
+        self.assertIn("DỪNG: verify fail 3 lần liên tiếp", rs[2].stderr)      # cùng luồng với DỪNG của task done
+        self.assertNotIn("về bước build", rs[2].stdout)
+        self.assertEqual(rs[2].returncode, 0)                                 # kết quả verify vẫn ghi được
+        self.assertNotIn("DỪNG", rs[3].stdout + rs[3].stderr)
+        self.assertIn("về bước build", rs[3].stdout)
 
     def test_pass_breaks_the_streak(self):
         force_step(self.root, "login", "verify")

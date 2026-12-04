@@ -87,6 +87,14 @@ class PlanCheckTest(unittest.TestCase):
         self.assertIn("yêu cầu #2 chưa có task nào nhận (--reqs)", r.stdout)
         self.assertIn("yêu cầu #3 chưa có task nào nhận (--reqs)", r.stdout)   # dòng `- 3.` ở Kịch bản lần hai
 
+    def test_indented_numbered_lines_are_detail_not_requirements(self):
+        self.put("docs/napoleon/features/login/spec.md",
+                 "## Yêu cầu\n1. Khi A thì B\n   1. bước con\n   2) bước con nữa\n  - 7. ghi chú thụt lề\n2. Khi C thì D\n")
+        self.add("--files", "lib/a.dart", "--reqs", "1,2")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("2 yêu cầu", r.stdout)
+
     def test_dropped_task_does_not_cover(self):
         self.add("--files", "lib/a.dart", "--reqs", "1,2")
         self.add("--files", "lib/a.dart", "--reqs", "3")
