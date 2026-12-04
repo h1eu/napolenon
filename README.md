@@ -54,6 +54,8 @@ Cài vào dự án:
 cd /đường/dẫn/dự/án && codegraph init -i
 ```
 
+`install.sh` tạo `codegraph.json` với `"exclude": [".claude/"]` để tool của harness không lẫn vào kết quả tìm symbol. Codegraph cũ bỏ qua khoá này (0.9.2 là một bản như vậy): `codegraph query` còn trả file trong `.claude/` thì nâng codegraph rồi `codegraph index -f`.
+
 `install.sh` copy `.claude/` và `.mcp.json`, tạo `docs/sources/{prd,api,design}/`, thêm `.codegraph/` và `reports/` vào `.gitignore`, báo nếu thiếu `python3` hay `codegraph`. Không ghi đè file đã có. Dự án đã có `.claude/settings.json` hoặc `.mcp.json` → giữ nguyên, in hướng dẫn gộp hai khoá `hooks` / `mcpServers`.
 
 ## Bắt đầu nhanh

@@ -61,6 +61,14 @@ else
   cp "$SRC/.mcp.json" "$TARGET/.mcp.json"; copied=$((copied+1))
 fi
 
+# 3b. codegraph.json: tool của harness trong .claude/ không phải code dự án, vào index thì làm nhiễu kết quả tìm symbol
+CGJ="$TARGET/codegraph.json"
+if [ ! -e "$CGJ" ]; then
+  printf '{\n  "exclude": [".claude/"]\n}\n' > "$CGJ"; copied=$((copied+1))
+elif ! grep -q '"\.claude/"' "$CGJ"; then
+  echo "bỏ qua: codegraph.json đã có. Hãy thêm \".claude/\" vào khoá 'exclude' rồi chạy 'codegraph index'."
+fi
+
 # 4. docs/sources/ — tài liệu người dùng đưa; chỉ tạo thư mục, không đụng file có sẵn
 for d in prd api design; do
   mkdir -p "$TARGET/docs/sources/$d"

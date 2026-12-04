@@ -104,5 +104,23 @@ OUT=$(bash "$INSTALL" "$T")
 echo "$OUT" | grep -q "feature-loop" && fail "cài mới mà nhắc tới skill cũ"
 ok
 
+echo "test_codegraph_json_keeps_harness_out_of_the_index"
+T=$(tmp)
+bash "$INSTALL" "$T" >/dev/null
+python3 -c 'import json,sys; assert ".claude/" in json.load(open(sys.argv[1]))["exclude"]' "$T/codegraph.json" 2>/dev/null \
+  || fail "codegraph.json thiếu exclude .claude/"
+bash "$INSTALL" "$T" --update >/dev/null
+assert_eq "$(grep -c '"exclude"' "$T/codegraph.json")" "1"
+ok
+
+echo "test_existing_codegraph_json_kept"
+T=$(tmp); echo '{"exclude":["static/"]}' > "$T/codegraph.json"
+OUT=$(bash "$INSTALL" "$T")
+assert_eq "$(cat "$T/codegraph.json")" '{"exclude":["static/"]}'
+echo "$OUT" | grep -q '\.claude/' || fail "không hướng dẫn thêm .claude/ vào exclude"
+T=$(tmp); echo '{"exclude":[".claude/"]}' > "$T/codegraph.json"
+bash "$INSTALL" "$T" | grep -q "codegraph.json" && fail "đã có exclude .claude/ mà vẫn nhắc"
+ok
+
 echo "install: $PASS nhóm, $FAIL lỗi"
 [ "$FAIL" -eq 0 ]

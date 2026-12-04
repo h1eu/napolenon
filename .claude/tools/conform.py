@@ -227,7 +227,7 @@ def load_rules(rules_path):
                 r[k]
             if not isinstance(rule_glob(r), str):
                 raise TypeError(f"rule {r['id']}: phạm vi file phải là một chuỗi glob, vd \"lib/**\" "
-                                f"(nhiều thư mục → \"lib/{{a,b}}/**\" hoặc tách thành hai rule)")
+                                f"(nhiều thư mục → mỗi thư mục một rule)")
             if r["type"] == "forbidden-pattern":
                 re.compile(r["regex"])
             if r["type"] == "naming":
