@@ -309,6 +309,15 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("không khớp file nào", r.stdout)
 
+    def test_dead_rule_warning_tells_missing_folder_from_wrong_glob(self):
+        conv = "# Quy ước\n- A. `[rule: a]`\n- B. `[rule: b]`\n"
+        r = self.run_cov([{"id": "a", "type": "max-lines", "in": "**/presentation/**", "max": 400},
+                          {"id": "b", "type": "max-lines", "in": "lib/**/*.kt", "max": 400}], conv)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("rule a: glob '**/presentation/**' không khớp file nào — chưa có thư mục 'presentation/'", r.stdout)
+        self.assertIn("rule b: glob 'lib/**/*.kt' không khớp file nào — thư mục có mà không file nào khớp", r.stdout)
+        self.assertIn("2 cảnh báo (1 vì thư mục chưa có)", r.stdout)
+
     def test_manual_section_needs_no_tag(self):
         r = self.run_cov([{"id": "max-400", "type": "max-lines", "in": "lib/**", "max": 400}],
                          "# Quy ước\n- File ≤ 400 dòng. `[rule: max-400]`\n"

@@ -241,6 +241,7 @@ def load_rules(rules_path):
 TAG_RE = re.compile(r"\[rule:\s*([^\]]+)\]")
 MANUAL_TAG = "[tay]"
 MANUAL_HEADING = "Không kiểm tự động"
+MISSING_DIR = "chưa có thư mục"
 
 
 def coverage(root, rules, exclude, conv_path):
@@ -269,9 +270,14 @@ def coverage(root, rules, exclude, conv_path):
                 errors.append(f"{conv_path.name}:{n}: quy ước chưa gắn [rule: <id>] hoặc {MANUAL_TAG}: {body[2:60]}")
     files = [f.relative_to(root).as_posix() for f in source_files(root)]
     files = [f for f in files if not is_excluded(f, exclude)]
+    dirs = {seg for f in files for seg in f.split("/")[:-1]}
     for r in rules:
         if files and not any(match(f, rule_glob(r)) for f in files):
-            warns.append(f"rule {r['id']}: glob '{rule_glob(r)}' không khớp file nào")
+            # thư mục chưa có: rule chờ code (hoặc gõ sai tên thư mục); thư mục có rồi: gần như chắc glob sai
+            literal = [s for s in rule_glob(r).split("/")[:-1] if s and not re.search(r"[*?\[]", s)]
+            absent = next((s for s in literal if s not in dirs), None)
+            why = f"{MISSING_DIR} '{absent}/'" if absent else "thư mục có mà không file nào khớp, xem lại glob"
+            warns.append(f"rule {r['id']}: glob '{rule_glob(r)}' không khớp file nào — {why}")
         if r["id"] not in cited:
             warns.append(f"rule {r['id']}: không quy ước nào trong {conv_path.name} nhắc tới")
     return errors, warns
@@ -295,7 +301,9 @@ def main(argv=None):
             print(f"cảnh báo: {w}")
         for e in errors:
             print(e)
-        print(f"{len(rules)} rule, {len(errors)} lỗi, {len(warns)} cảnh báo")
+        waiting = sum(1 for w in warns if MISSING_DIR in w)
+        print(f"{len(rules)} rule, {len(errors)} lỗi, {len(warns)} cảnh báo"
+              + (f" ({waiting} vì thư mục chưa có)" if waiting else ""))
         sys.exit(1 if errors else 0)
 
     only = {x.strip() for x in a.files.split(",") if x.strip()} if a.files else None

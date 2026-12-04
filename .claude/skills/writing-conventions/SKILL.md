@@ -33,7 +33,7 @@ Kiểm rule mới chạy đúng:
 python3 .claude/tools/conform.py              # phải 0 vi phạm, hoặc vi phạm đúng chỗ bạn muốn bắt
 python3 .claude/tools/conform.py --coverage   # quy ước chưa gắn nhãn, nhãn trỏ rule không có, rule không khớp file nào
 ```
-Rule mới mà `--coverage` báo "không khớp file nào" → glob sai. Sửa trước khi lưu.
+Rule mới mà `--coverage` báo "thư mục có mà không file nào khớp" → glob sai, sửa trước khi lưu. Báo "chưa có thư mục '<x>/'" → kiểm tên thư mục với `architecture.md`; đúng tên mà chưa có code thì để, rule chờ.
 
 ## Không máy hoá được
 Ghi vào mục "Không kiểm tự động" khi quy ước cần hiểu ngữ nghĩa: "owner duy nhất cho state dùng chung", "không nuốt lỗi", "comment chỉ vì sao". Mỗi dòng kèm cách verifier nhận ra vi phạm (một câu). Không ghi quy ước mơ hồ kiểu "code sạch".
