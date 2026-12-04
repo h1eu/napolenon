@@ -469,7 +469,7 @@ def gate_step(root, name, f, target):
         n = spec_requirements(root, name)
         if not n:
             die(f"chưa sang plan được: {d / 'spec.md'} " + ("chưa có" if n is None else "chưa có yêu cầu đánh số nào dưới mục '## Yêu cầu'")
-                + "\n→ viết spec, người dùng duyệt, rồi chạy lại")
+                + "\n→ viết spec rồi chạy lại")
     elif target == "build":
         if not (Path(root) / d / "plan.md").is_file():
             die(f"chưa sang build được: chưa có {d / 'plan.md'}")

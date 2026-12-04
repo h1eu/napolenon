@@ -76,7 +76,7 @@ cd /đường/dẫn/dự/án && codegraph init
 /feature <tên>
 ```
 
-**Mỗi ngày**: mở Claude Code → hook in 5 dòng "đang ở đâu" → `/feature <tên>` làm bước kế tiếp. Quên thì `/where`. Muốn số liệu thì `/report`. Thấy lỗi lặp thì `/retro`. Tài liệu trong `docs/sources/` đổi thì `/sync-docs`.
+**Mỗi ngày**: mở Claude Code → hook in 5 dòng "đang ở đâu" → `/feature <tên>` chạy tiếp từ bước đang dở tới `done`. Quên thì `/where`. Muốn số liệu thì `/report`. Thấy lỗi lặp thì `/retro`. Tài liệu trong `docs/sources/` đổi thì `/sync-docs`.
 
 Kịch bản chạy tay đầy đủ 15 phút: [tests/smoke.md](tests/smoke.md).
 
@@ -103,7 +103,7 @@ brief ──▶ spec ──▶ plan ──▶ build ──▶ verify ──▶ d
   │        │        │         │          └─ fail → về build
   │        │        │         └─ từng task: codegraph_search → TDD → task done (cổng: conform + test theo diff) → commit
   │        │        └─ codegraph_impact cho mỗi symbol sửa; task vào state.json
-  │        └─ brainstorming (bounded), hỏi phần chưa rõ, yêu cầu đánh số, phủ hết brief
+  │        └─ brainstorming (bounded), tự quyết việc đảo ngược được và ghi lại, hỏi việc khó đảo ngược, yêu cầu đánh số, phủ hết brief
   └─ đề bài nguyên văn của bạn, không sửa sau khi có spec
 ```
 

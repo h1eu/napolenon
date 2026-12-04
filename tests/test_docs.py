@@ -217,6 +217,11 @@ class DocsTest(unittest.TestCase):
         """Auto là mặc định: quy tắc, skill, lệnh và template phải cùng nói một điều."""
         claude = (C / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertNotIn("mỗi lượt một bước", claude)
+        self.assertNotIn("Không truyền bước → bước kế tiếp", claude)
+        self.assertNotIn("làm bước kế tiếp", (ROOT / "README.md").read_text(encoding="utf-8"))
+        conventions = (C / "templates/conventions.md").read_text(encoding="utf-8")
+        self.assertNotIn("Không chọn hộ", conventions)      # khối này copy nguyên văn vào mọi dự án
+        self.assertIn("tự quyết", conventions)
         for s in ("chạy liền tới `done`", "Tự quyết", "khó đảo ngược", "DỪNG"):
             self.assertIn(s, claude, s)
         loop = (C / "skills/auto/SKILL.md").read_text(encoding="utf-8")

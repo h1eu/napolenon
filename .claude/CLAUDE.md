@@ -35,7 +35,7 @@ Napoleon bổ sung cho superpowers phần **riêng của từng dự án**: ki�
 | `/map-codebase` | Dự án có sẵn, hoặc muốn báo cáo lại cấu trúc. Chạy trước `/start-build` với dự án cũ. |
 | `/start-build` | Dự án mới hoặc chưa có `instructions/`. Phỏng vấn → sinh chỉ dẫn + khung thư mục. |
 | `/setup-agents` | Sau `/start-build`, hoặc khi kiến trúc đổi. Sinh rule/skill/agent riêng dự án. |
-| `/feature <tên> [bước]` | Làm một feature. Không truyền bước → bước kế tiếp. |
+| `/feature <tên> [bước]` | Làm một feature. Không truyền bước → chạy liền tới `done`; truyền bước → chỉ bước đó. |
 | `/where` | Mở phiên mới, muốn biết đang ở đâu. |
 | `/stack` | Thêm/nâng thư viện hoặc SDK. Sinh lại `docs/napoleon/stack.md`. |
 | `/perf <màn\|flow>` | Màn giật. Đo trên máy Android thật, tìm nguyên nhân, sửa từng thứ, đo lại. |

@@ -643,6 +643,19 @@ class StepGateTest(unittest.TestCase):
         run(self.root, "task", "set", "login", "1", "--files", "", "--new", "lib/a.dart", "--reqs", "1")
         self.assertEqual(self.step("build").returncode, 0)
 
+    def test_back_to_plan_and_forward_after_task_created_its_file(self):
+        tid = self.to_build()
+        run(self.root, "task", "start", "login", tid)
+        write(self.root, "lib/a.dart", "x")
+        self.assertEqual(self.step("plan").returncode, 0)
+        r = self.step("build")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_plan_gate_does_not_ask_for_approval(self):
+        r = self.step("plan")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("duyệt", r.stderr)                 # auto không có bước chờ duyệt spec
+
     def test_going_back_to_build_skips_plancheck(self):
         self.to_verify()
         write(self.root, "lib/a.dart", "x")            # --new giờ đã tồn tại: plancheck sẽ kêu nếu bị gọi

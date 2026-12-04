@@ -5,6 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from steps import force_step  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".claude/tools/state.py"
 TOOL = ROOT / ".claude/tools/plancheck.py"
@@ -133,6 +136,25 @@ class PlanCheckTest(unittest.TestCase):
         r = self.check()
         self.assertEqual(r.returncode, 1)
         self.assertIn("chưa có docs/napoleon/features/login/spec.md", r.stdout)
+
+    def test_new_file_is_only_required_absent_before_the_task_starts(self):
+        """Lùi về plan rồi tiến lại: file do chính task tạo ra không được chặn cổng."""
+        self.add("--new", "lib/b.dart", "--reqs", "1,2,3")
+        self.put("lib/b.dart", "class B {}\n")
+        self.assertIn("--new lib/b.dart đã tồn tại", self.check().stdout)      # task còn todo: trùng file có sẵn
+        force_step(self.root, "login", "build")
+        sh(STATE, self.root, "task", "start", "login", "1")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_number_reused_across_sections_is_a_violation(self):
+        """Kịch bản lần hai đánh số lại từ 1 thì trộn vào Yêu cầu và không ai kiểm nó có task nhận."""
+        self.put("docs/napoleon/features/login/spec.md",
+                 "## Yêu cầu\n1. a\n2. b\n\n## Kịch bản lần hai\n- 1. bấm hai lần → một request\n")
+        self.add("--files", "lib/a.dart", "--reqs", "1,2")
+        r = self.check()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("số #1 dùng ở cả mục \"Yêu cầu\" lẫn \"Kịch bản lần hai\"", r.stdout)
 
     def test_unknown_feature_is_one_line(self):
         r = sh(TOOL, self.root, "nope")

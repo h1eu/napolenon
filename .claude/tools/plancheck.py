@@ -37,7 +37,8 @@ def file_violations(root, task):
         if outside(root, rel):
             out.append(f"task #{tid}: đường dẫn ngoài dự án: {rel}")
         elif rel in task["new"]:
-            if (Path(root) / rel).exists():
+            # task đã bắt đầu thì file có thể do chính nó tạo: lùi về plan rồi tiến lại không được kẹt ở đây
+            if task["status"] == "todo" and (Path(root) / rel).exists():
                 out.append(f"task #{tid}: --new {rel} đã tồn tại (sửa file có sẵn thì bỏ khỏi --new)")
         elif not (Path(root) / rel).exists():
             out.append(f"task #{tid}: file không tồn tại: {rel} (file sẽ tạo → khai --new)")
@@ -63,10 +64,13 @@ def check(root, name):
     violations, notes = [], []
     for t in tasks:
         violations += file_violations(root, t)
-    ids = state.requirement_ids(root, name, REQ_HEADINGS)
-    if ids is None:
+    main, second = (state.requirement_ids(root, name, (h,)) for h in REQ_HEADINGS)
+    if main is None:
         violations.append(f"chưa có {state.FEATURES_REL / name / 'spec.md'}")
-    reqs = set(ids or [])
+    # đánh số lại từ 1 ở mục sau thì hai yêu cầu chung một số, một task nhận là cả hai được coi là có người làm
+    violations += [f"số #{n} dùng ở cả mục \"{REQ_HEADINGS[0]}\" lẫn \"{REQ_HEADINGS[1]}\" — đánh số nối tiếp"
+                   for n in sorted(set(main or []) & set(second or []))]
+    reqs = set(main or []) | set(second or [])
     for t in tasks:
         violations += [f"task #{t['id']}: --reqs #{n} không có trong spec.md" for n in t["reqs"] if n not in reqs]
     taken = {n for t in tasks for n in t["reqs"]}
