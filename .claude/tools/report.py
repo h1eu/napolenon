@@ -23,6 +23,7 @@ import audit  # noqa: E402
 import guard  # noqa: E402
 import usage  # noqa: E402
 from cgdb import DB_REL, open_db  # noqa: E402
+from state import QUICK  # noqa: E402
 
 STATE_REL = Path("docs/napoleon/state.json")
 FEATURES_REL = Path("docs/napoleon/features")
@@ -126,7 +127,8 @@ def stat(key, label, value):
 def render_features(state):
     if not state:
         return f'<p class="muted">{NO_DATA}</p>'
-    feats = state["features"]
+    # việc nhỏ của /quick là task (mục Task vẫn đếm), không phải feature có bước
+    feats = {k: f for k, f in state["features"].items() if k != QUICK}
     steps = Counter(f["step"] for f in feats.values())
     rows = []
     for name, f in feats.items():
@@ -155,8 +157,8 @@ def render_commits(log, state):
     by_day = Counter(d for d, _ in log)
     per_feature = {}
     if state:
-        for name in state["features"]:
-            rx = re.compile(r"(?<![a-z0-9-])" + re.escape(name) + r"(?![a-z0-9-])", re.I)
+        for name in (k for k in state["features"] if k != QUICK):
+            rx =re.compile(r"(?<![a-z0-9-])" + re.escape(name) + r"(?![a-z0-9-])", re.I)
             per_feature[name] = sum(1 for _, s in log if rx.search(s))
     body = stat("commits", "commit", len(log)) + stat("commit-days", "ngày có commit", len(by_day))
     if per_feature:

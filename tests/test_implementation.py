@@ -69,6 +69,12 @@ class Base(unittest.TestCase):
 
 
 class CoreTest(Base):
+    def test_quick_row_shows_no_feature_step(self):
+        self.st("quick", "sửa chữ nút")
+        md = self.gen()
+        self.assertIn("| việc nhỏ (/quick) | — | 0/1 |", md)
+        self.assertIn("| _quick#1 | sửa chữ nút |", md)
+
     def test_no_state_writes_nothing(self):
         r = tool("implementation.py", self.bare)
         self.assertEqual(r.returncode, 0)

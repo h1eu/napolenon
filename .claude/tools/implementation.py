@@ -149,7 +149,9 @@ def overview(features):
     for name, f in features.items():
         tasks = [t for t in f.get("tasks") or [] if t.get("status") != "dropped"]
         done = sum(1 for t in tasks if t.get("status") == "done")
-        rows.append([name, f.get("step"), f"{done}/{len(tasks)}", _verify_text(f)])
+        quick = name == report.QUICK
+        rows.append(["việc nhỏ (/quick)" if quick else name, "—" if quick else f.get("step"),
+                     f"{done}/{len(tasks)}", _verify_text(f)])
     return section("Tổng quan", table(["Feature", "Bước", "Task xong", "Verify"], rows),
                    "docs/napoleon/state.json")
 

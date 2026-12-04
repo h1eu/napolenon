@@ -55,6 +55,13 @@ class ReportTest(unittest.TestCase):
         self.assertRegex(html, r'data-stat="tasks-done">3<')
         self.assertRegex(html, r'data-stat="tasks-total">4<')
 
+    def test_quick_tasks_count_as_tasks_not_as_a_feature(self):
+        tool("state.py", self.root, "quick", "sửa chữ nút")
+        html = self.render()
+        self.assertRegex(html, r'data-stat="features">2<')
+        self.assertRegex(html, r'data-stat="tasks-total">5<')
+        self.assertNotIn("<td>_quick</td><td><span class='badge'>", html)      # bảng Feature; bảng thời gian theo task vẫn có
+
     def test_dropped_task_counted_apart(self):
         tool("state.py", self.root, "task", "drop", "profile", "1", "trùng với login")
         html = self.render()

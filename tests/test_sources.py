@@ -72,6 +72,8 @@ class SourcesTest(unittest.TestCase):
         run(STATE, self.root, "feature", "add", "login")
         force_step(self.root, "login", "build")
 
+        run(STATE, self.root, "quick", "sửa chữ nút")       # việc nhỏ không có spec để /sync-docs đối chiếu
+
         r, d = diff_json(self.root)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(d["changed"], ["docs/sources/prd/login.md"])
