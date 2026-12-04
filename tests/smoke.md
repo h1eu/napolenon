@@ -5,7 +5,7 @@ Cần: Flutter SDK, codegraph, Claude Code có superpowers. Mỗi bước có "k
 ## 0. Chuẩn bị
 ```bash
 flutter create smoke_app && cd smoke_app
-~/napoleon/install.sh . && codegraph init
+~/napoleon/install.sh . && codegraph init -i
 ```
 Kỳ vọng: in "đã copy N file", `.mcp.json` có codegraph + context7, `.gitignore` có `.codegraph/` và `reports/`.
 
@@ -50,6 +50,12 @@ python3 .claude/tools/affected.py --files pubspec.yaml
 python3 .claude/tools/conform.py --coverage
 ```
 Kỳ vọng: file lá → chỉ vài file test và lệnh `flutter test <file>`; `pubspec.yaml` → "toàn bộ"; `--coverage` 0 lỗi (mọi dòng quy ước có `[rule: …]` hoặc `[tay]`).
+
+## 7c. `/quick` và `/where`
+- `/quick <một bug có thật, một file>`: thêm ca test trượt trước khi sửa; `state.py quick` in một số; `task done _quick <id>` in dòng `conform:` và `test:`; commit có cả `state.json` và `implementation.md`; `git status` sạch.
+- `/quick thêm màn mới lưu xuống DB bằng một thư viện mới`: dừng ở bước 1, gợi ý `/feature <tên> <mô tả>`, không tạo task, không sửa file.
+- Đang có việc nhỏ dở, `/quick <việc khác>`: `state.py quick` từ chối, in lệnh đóng hoặc gác việc cũ.
+- Sửa `pubspec.yaml`, thêm một file vào `docs/sources/prd/`, rồi `/where`: mục "Thứ đã cũ:" có đúng một dòng cho `stack.md`, một dòng cho `docs/sources` (số file đúng), không dán output thô của `codegraph status`; cuối có đúng một dòng gợi ý lệnh.
 
 ## 8. `/retro`
 Kỳ vọng: liệt kê lỗi lặp (có thể rỗng), nếu đề xuất rule → chạy `conform.py` sau khi áp.

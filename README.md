@@ -51,7 +51,7 @@ Cài vào dự án:
 ```
 
 ```bash
-cd /đường/dẫn/dự/án && codegraph init
+cd /đường/dẫn/dự/án && codegraph init -i
 ```
 
 `install.sh` copy `.claude/` và `.mcp.json`, tạo `docs/sources/{prd,api,design}/`, thêm `.codegraph/` và `reports/` vào `.gitignore`, báo nếu thiếu `python3` hay `codegraph`. Không ghi đè file đã có. Dự án đã có `.claude/settings.json` hoặc `.mcp.json` → giữ nguyên, in hướng dẫn gộp hai khoá `hooks` / `mcpServers`.
@@ -369,7 +369,7 @@ So hành vi agent khi có và không có napoleon (tốn token thật, cần `cl
 bench/bench.py --runs 3
 ```
 
-Mỗi đề trong `bench/tasks.json` chạy trên bản sao `flutter_mini` ở hai nhánh: `tran` (chỉ fixture) và `napoleon` (`install.sh` + `rules.json`; chưa `/start-build`, chưa `codegraph init`). Cả hai đo bằng một thước: dòng thêm trong `lib/` và `test/`, vi phạm `conform.py` mới so với trước khi chạy, chi phí, lượt, thời gian và token ra do `claude -p --output-format json` báo. In trung vị, ghi mọi lần chạy vào `reports/bench.json`; lần lỗi được liệt kê, không tính vào trung vị, và lần không đổi file nào trong `lib/` hay `test/` cũng là lỗi. Đề được nối thêm câu "không hỏi lại" vì `-p` không có ai trả lời. Chưa chấm đúng sai của code sinh ra. `acceptEdits` không cho agent chạy Bash, nên nhánh napoleon không gọi được `state.py` hay test; cả hai nhánh đều thừa hưởng plugin và cấu hình trong `~/.claude` của máy.
+Mỗi đề trong `bench/tasks.json` chạy trên bản sao `flutter_mini` ở hai nhánh: `tran` (chỉ fixture) và `napoleon` (`install.sh` + `rules.json`; chưa `/start-build`, chưa `codegraph init -i`). Cả hai đo bằng một thước: dòng thêm trong `lib/` và `test/`, vi phạm `conform.py` mới so với trước khi chạy, chi phí, lượt, thời gian và token ra do `claude -p --output-format json` báo. In trung vị, ghi mọi lần chạy vào `reports/bench.json`; lần lỗi được liệt kê, không tính vào trung vị, và lần không đổi file nào trong `lib/` hay `test/` cũng là lỗi. Đề được nối thêm câu "không hỏi lại" vì `-p` không có ai trả lời. Chưa chấm đúng sai của code sinh ra. `acceptEdits` không cho agent chạy Bash, nên nhánh napoleon không gọi được `state.py` hay test; cả hai nhánh đều thừa hưởng plugin và cấu hình trong `~/.claude` của máy.
 
 Không có `claude` dòng lệnh đã đăng nhập thì chạy tay: `bench/bench.py --prepare DIR` dựng sẵn hai nhánh (DIR phải nằm ngoài repo này, không thì nhánh `tran` thừa hưởng `CLAUDE.md` của napoleon), mở một phiên Claude Code ở mỗi thư mục với cùng một đề, rồi `bench/bench.py --measure DIR`. Cách này không có số chi phí, lượt, thời gian. Fixture chưa khai `flutter_bloc` trong `pubspec.yaml` nên agent ở cả hai nhánh không chạy được analyze hay test.
 

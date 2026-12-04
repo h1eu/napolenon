@@ -36,7 +36,8 @@ Một câu trả lời cần nhiều bước → bắt đầu bằng `explore`, 
 ```bash
 codegraph status
 ```
-- Chưa có index → `codegraph init` (một lần cho mỗi repo).
+- Chưa có index → `codegraph init -i` (một lần cho mỗi repo; `init` trần chỉ tạo DB rỗng).
+- Có `.codegraph/` mà `Files: 0`, truy vấn nào cũng rỗng → `codegraph index`. Lúc này `status` vẫn báo "up to date", đừng tin dòng đó.
 - "stale"/có file chưa index → `codegraph sync`.
 - Báo DB bị khoá → `codegraph unlock` rồi thử lại.
 

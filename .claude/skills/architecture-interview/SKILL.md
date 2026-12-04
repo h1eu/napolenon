@@ -44,8 +44,10 @@ Mỗi dòng trong `features.md`: `- <tên-a-z0-9-> — <một câu mô tả> —
 3. ADR → `.claude/instructions/decisions/`. `templates/routes.md` → `.claude/instructions/routes.md` với bảng rỗng.
 4. Khung thư mục rỗng theo kiến trúc: chỉ `mkdir` + `.gitkeep`. Không tạo file code.
 5. `python3 .claude/tools/state.py init`; `features.md` → `docs/napoleon/features.md`.
-6. `codegraph status`; chưa có → `codegraph init`.
-7. Nói người dùng chạy `/setup-agents`.
+6. `codegraph status`; chưa có hoặc `Files: 0` → `codegraph init -i`.
+7. Gọi từ `/start-build` → làm tiếp theo file lệnh đó (nó tự sang phần `/setup-agents`). Gọi riêng → nói người dùng chạy `/setup-agents`.
+
+Thứ tự và danh sách bước của `/start-build` lệch với mục này → theo file lệnh.
 
 ## Cấm
 - Không chọn sẵn stack/pattern rồi hỏi cho có.

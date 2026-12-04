@@ -362,7 +362,7 @@ def collect(root, source="auto", module_depth=2):
         used = "codegraph" if data else None
     if data is None:
         if source == "codegraph":
-            print("không đọc được codegraph.db — dùng --source scan hoặc chạy: codegraph init", file=sys.stderr)
+            print("không đọc được codegraph.db — dùng --source scan hoặc chạy: codegraph init -i", file=sys.stderr)
             sys.exit(2)
         files, edges, external, notes, unreliable = edges_from_scan(root)
         used = "scan"

@@ -175,7 +175,7 @@ def render_commits(log, state):
 
 def render_codegraph(counts):
     if not counts:
-        return f'<p class="muted">{NO_DATA} — chạy: codegraph init</p>'
+        return f'<p class="muted">{NO_DATA} — chạy: codegraph init -i</p>'
     return "".join(stat(f"cg-{k}", k, counts[k]) for k in CG_TABLES if k in counts)
 
 

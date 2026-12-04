@@ -258,6 +258,14 @@ class DocsTest(unittest.TestCase):
         self.assertIn("setup-agents", start)
         self.assertNotIn('rồi: "Chạy `/setup-agents`', start)       # tự làm, không nhắc người dùng chạy
 
+    def test_codegraph_init_always_indexes(self):
+        # `codegraph init` trần tạo DB rỗng mà `status` vẫn báo "up to date": agent làm đúng chữ sẽ truy vấn ra rỗng
+        files = [*C.rglob("*.md"), *C.glob("tools/*.py"), ROOT / "README.md", ROOT / "tests/smoke.md"]
+        bad = [f"{f.relative_to(ROOT)}:{i}" for f in files
+               for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+               if re.search(r"codegraph init(?! -i)", line) and "trần" not in line]
+        self.assertEqual(bad, [])
+
     def test_feature_loop_skill_is_gone(self):
         self.assertFalse((C / "skills/feature-loop").exists())
         text = (C / "skills/auto/SKILL.md").read_text(encoding="utf-8")
