@@ -930,6 +930,75 @@ class TaskFieldsTest(unittest.TestCase):
         self.assertEqual((t["new"], t["symbols"], t["gate_fail"]), ([], [], {"kinds": [], "n": 0}))
 
 
+class QuickTest(unittest.TestCase):
+    """/quick: việc nhỏ không spec/plan, vẫn qua cổng task done."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        run(self.root, "init")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def quick(self):
+        return state_of(self.root)["features"]["_quick"]
+
+    def test_quick_creates_started_task_without_a_feature(self):
+        r = run(self.root, "quick", "sửa lỗi nút đăng xuất", "--files", "lib/a.dart", "--new", "test/a_test.dart")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "1")
+        q = self.quick()
+        self.assertEqual(q["step"], "build")
+        t = q["tasks"][0]
+        self.assertEqual((t["status"], t["title"]), ("in_progress", "sửa lỗi nút đăng xuất"))
+        self.assertEqual(t["files"], ["lib/a.dart", "test/a_test.dart"])
+        self.assertTrue(t["spans"] and not t["spans"][-1][1])            # usage.py đo được công sức
+        self.assertEqual(run(self.root, "quick", "việc hai").stdout.strip(), "2")
+
+    def test_quick_task_closes_through_the_same_gate(self):
+        write(self.root, ".claude/instructions/rules.json", json.dumps({"rules": [
+            {"id": "color", "type": "forbidden-pattern", "in": "lib/**", "regex": r"Color\(0x", "message": "màu từ theme"}]}))
+        write(self.root, "lib/a.dart", "final c = Color(0xFF000000);\n")
+        run(self.root, "quick", "đổi màu", "--files", "lib/a.dart")
+        r = run(self.root, "task", "done", "_quick", "1", "--skip-tests")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("conform", r.stderr)
+        write(self.root, "lib/a.dart", "final c = theme.primary;\n")
+        self.assertEqual(run(self.root, "task", "done", "_quick", "1", "--skip-tests").returncode, 0)
+        self.assertEqual(self.quick()["tasks"][0]["status"], "done")
+
+    def test_quick_has_no_steps(self):
+        run(self.root, "quick", "a")
+        for step in ("spec", "plan", "verify", "done"):
+            r = run(self.root, "feature", "step", "_quick", step)
+            self.assertEqual(r.returncode, 1, step)
+            self.assertIn("/quick", r.stderr)
+        self.assertEqual(self.quick()["step"], "build")
+        self.assertEqual(run(self.root, "feature", "add", "_quick").returncode, 1)
+
+    def test_needs_a_title(self):
+        r = run(self.root, "quick", "  ")
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse("_quick" in state_of(self.root)["features"])
+
+    def test_brief_and_show_only_mention_open_quick_work(self):
+        run(self.root, "quick", "việc đang dở")
+        self.assertIn("việc đang dở", run(self.root, "show", "--brief").stdout)
+        run(self.root, "task", "done", "_quick", "1", "--skip-tests", "--skip-conform")
+        self.assertNotIn("_quick", run(self.root, "show", "--brief").stdout)
+        out = run(self.root, "show").stdout
+        self.assertNotIn("việc đang dở", out)                            # việc nhỏ đã xong không dồn lại trong /where
+        self.assertIn("1 việc nhỏ đã xong", out)
+
+    def test_reports_survive_quick_tasks(self):
+        run(self.root, "quick", "a", "--files", "lib/a.dart")
+        for tool in ("implementation.py", "report.py", "usage.py"):
+            r = subprocess.run([sys.executable, str(TOOL.parent / tool), "--root", str(self.root)],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, f"{tool}: {r.stderr[-300:]}")
+
+
 class StopSignalTest(unittest.TestCase):
     """Vòng auto dừng theo dòng DỪNG của tool, không tự đếm."""
 

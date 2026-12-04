@@ -10,6 +10,8 @@
   state.py [--root DIR] task done <feature> <id> [--skip-tests] [--skip-conform] [--timeout S]
   state.py [--root DIR] task block <feature> <id> "<lý do>"
   state.py [--root DIR] task drop <feature> <id> "<lý do>"      # task không còn cần; không tính vào cổng, start lại được
+  state.py [--root DIR] quick "<việc>" [--files a,b] [--new c]   # việc nhỏ không spec/plan: tạo và start task trong '_quick';
+                                                                 # đóng bằng task done _quick <id> (cùng cổng)
   state.py [--root DIR] verify <feature> pass|fail [--issue tag ...] [--note "..."]
   state.py [--root DIR] human <feature> list | tick <n> | tick-all
   state.py [--root DIR] followup add <feature> "<việc>" [--source ADR-012] [--severity vua|nhe] | list [--all] | done <id>
@@ -49,6 +51,7 @@ FEATURES_REL = Path("docs/napoleon/features")
 SOURCES_REL = Path("docs/sources")
 SOURCES_SKIP = {".gitkeep", ".DS_Store"}
 STEPS = ["spec", "plan", "build", "verify", "done"]
+QUICK = "_quick"                               # chỗ chứa việc nhỏ của /quick; NAME_RE không cho feature thật trùng tên
 TASK_STATUS = ["todo", "in_progress", "done", "blocked", "dropped"]
 NAME_RE = re.compile(r"^[a-z0-9-]+$")
 HUMAN_HEADING = re.compile(r"^##\s+Người\s*$", re.M)
@@ -373,7 +376,9 @@ def brief_lines(state):
             continue
         cur = [t for t in f["tasks"] if t["status"] in ("in_progress", "blocked")]
         todo = sum(1 for t in f["tasks"] if t["status"] == "todo")
-        s = f"{name}: bước {f['step']}, {todo} task chờ"
+        if name == QUICK and not cur:
+            continue
+        s = "việc nhỏ (/quick)" if name == QUICK else f"{name}: bước {f['step']}, {todo} task chờ"
         if cur:
             t = cur[0]
             s += f", đang: #{t['id']} {t['title']}" + (f" [BLOCK: {t['blocker']}]" if t["status"] == "blocked" else "")
@@ -395,8 +400,14 @@ def cmd_show(root, a):
         print("\n".join(brief_lines(state)))
         return
     for name, f in state["features"].items():
-        print(f"{name} [{f['step']}] cập nhật {f['updated']}")
-        for t in f["tasks"]:
+        tasks = f["tasks"]
+        if name == QUICK:
+            # việc nhỏ đã xong nằm trong implementation.md; in lại ở đây thì /where dài dần mãi
+            tasks = [t for t in tasks if t["status"] != "done"]
+            print(f"việc nhỏ (/quick): {len(f['tasks']) - len(tasks)} việc nhỏ đã xong")
+        else:
+            print(f"{name} [{f['step']}] cập nhật {f['updated']}")
+        for t in tasks:
             note = f" ({t['blocker']})" if t["status"] == "blocked" else f" ({t['dropped']})" if t["status"] == "dropped" else ""
             print(f"  #{t['id']} {t['status']:<11} {t['title']}{note}")
     for x in open_followups(state):
@@ -503,6 +514,8 @@ def cmd_feature(root, a):
     elif a.action == "step":
         if a.step not in STEPS:
             die(f"bước phải là một trong {STEPS}")
+        if a.name == QUICK:
+            die(f"'{QUICK}' là chỗ chứa việc nhỏ của /quick, không có bước\n→ đóng việc: state.py task done {QUICK} <id>")
         f = get_feature(state, a.name)
         gate_step(root, a.name, f, a.step)
         if a.step == "done":
@@ -548,19 +561,52 @@ def close_span(task):
         task["spans"][-1][1] = span_now()
 
 
+def new_task(feature, title, a):
+    tid = max([t["id"] for t in feature["tasks"]], default=0) + 1
+    t = {"id": tid, "title": title, "status": "todo", "files": [], "blocker": "",
+         "commit": "", "checks": {}, "routes": split_csv(a.routes), "base": "", "changed": [], "test": {},
+         "spans": [], "new": [], "reqs": [], "symbols": [], "gate_fail": no_gate_fail()}
+    set_plan_fields(t, a)
+    feature["tasks"].append(t)
+    return t
+
+
+def start_task(root, state, t):
+    # mở lại task đã done: mốc mới, để diff và (+n) không ôm việc của các task đóng sau nó
+    if not t["base"] or t["status"] == "done":
+        t["base"] = git_head(root)
+    t["status"], t["blocker"], t["dropped"], t["gate_fail"] = "in_progress", "", "", no_gate_fail()
+    if not (t["spans"] and not t["spans"][-1][1]):
+        # task khác bỏ dở mà quãng còn mở sẽ ôm token của task này
+        for other in (x for ft in state["features"].values() for x in ft["tasks"]):
+            close_span(other)
+        t["spans"].append([span_now(), ""])
+    if dirty_outside_napoleon(root):
+        print("cảnh báo: cây làm việc còn thay đổi chưa commit — commit task trước để diff của task này không gộp",
+              file=sys.stderr)
+
+
+def cmd_quick(root, a):
+    """Việc nhỏ không cần spec/plan vẫn phải có mốc diff và đi qua cổng task done."""
+    title = a.title.strip()
+    if not title:
+        die("quick cần mô tả việc: state.py quick \"<việc>\" [--files a,b]")
+    state = load_state(root)
+    f = state["features"].setdefault(QUICK, {"step": "build", "tasks": [], "verify": [], "human": [], "updated": now()})
+    t = new_task(f, title, a)
+    start_task(root, state, t)
+    f["updated"] = now()
+    save_state(root, state)
+    print(t["id"])
+
+
 def cmd_task(root, a):
     state = load_state(root)
     f = get_feature(state, a.feature)
     if a.action == "add":
         if f["step"] == "done":
             die(f"'{a.feature}' đã done, task thêm vào sẽ không ai thấy\n→ state.py feature step {a.feature} build rồi task add")
-        tid = max([t["id"] for t in f["tasks"]], default=0) + 1
-        t = {"id": tid, "title": a.title, "status": "todo", "files": [], "blocker": "",
-             "commit": "", "checks": {}, "routes": split_csv(a.routes), "base": "", "changed": [], "test": {},
-             "spans": [], "new": [], "reqs": [], "symbols": [], "gate_fail": no_gate_fail()}
-        set_plan_fields(t, a)
-        f["tasks"].append(t)
-        print(tid)
+        print(new_task(f, a.title, a)["id"])
         save_state(root, state)
         return
     if a.action == "set":
@@ -619,18 +665,7 @@ def cmd_task(root, a):
     else:
         t = get_task(f, a.id)
         if a.action == "start":
-            # mở lại task đã done: mốc mới, để diff và (+n) không ôm việc của các task đóng sau nó
-            if not t["base"] or t["status"] == "done":
-                t["base"] = git_head(root)
-            t["status"], t["blocker"], t["dropped"], t["gate_fail"] = "in_progress", "", "", no_gate_fail()
-            if not (t["spans"] and not t["spans"][-1][1]):
-                # task khác bỏ dở mà quãng còn mở sẽ ôm token của task này
-                for other in (x for ft in state["features"].values() for x in ft["tasks"]):
-                    close_span(other)
-                t["spans"].append([span_now(), ""])
-            if dirty_outside_napoleon(root):
-                print("cảnh báo: cây làm việc còn thay đổi chưa commit — commit task trước để diff của task này không gộp",
-                      file=sys.stderr)
+            start_task(root, state, t)
         elif a.action == "block":
             t["status"], t["blocker"] = "blocked", a.reason
             close_span(t)
@@ -804,6 +839,11 @@ def main(argv=None):
     x = ta.add_parser("block"); x.add_argument("feature"); x.add_argument("id", type=int); x.add_argument("reason")
     x = ta.add_parser("drop"); x.add_argument("feature"); x.add_argument("id", type=int); x.add_argument("reason")
 
+    qu = sub.add_parser("quick")
+    qu.add_argument("title")
+    qu.add_argument("--files"); qu.add_argument("--new"); qu.add_argument("--symbols")
+    qu.set_defaults(reqs=None, routes=None)
+
     ve = sub.add_parser("verify")
     ve.add_argument("feature"); ve.add_argument("result", choices=["pass", "fail"])
     ve.add_argument("--issue", action="append", help="nhãn ngắn loại lỗi, lặp được: --issue hardcode --issue ham-dai")
@@ -829,7 +869,7 @@ def main(argv=None):
     if a.cmd == "human" and a.action == "tick" and a.n is None:
         die("thiếu số thứ tự: state.py human <feature> tick <n>")
     fn = {"init": cmd_init, "show": cmd_show, "feature": cmd_feature, "task": cmd_task, "verify": cmd_verify,
-          "human": cmd_human, "followup": cmd_followup, "session": cmd_session, "sources": cmd_sources}[a.cmd]
+          "human": cmd_human, "followup": cmd_followup, "quick": cmd_quick, "session": cmd_session, "sources": cmd_sources}[a.cmd]
     fn(a.root, a)
 
 
