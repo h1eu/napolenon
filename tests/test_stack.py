@@ -246,6 +246,7 @@ class StackTest(unittest.TestCase):
     def test_same_family_dev_and_companions_are_not_duplicates(self):
         self.write("pubspec.yaml", "name: a\ndependencies:\n  bloc: ^8.0.0\n  flutter_bloc: ^8.0.0\n  hive: ^2.0.0\n"
                                    "  hive_flutter: ^1.0.0\n  retrofit: ^4.0.0\n  dio: ^5.0.0\n"
+                                   "  alice: ^1.0.0\n  alice_dio: ^1.0.0\n"
                                    "dev_dependencies:\n  mocktail: ^1.0.0\n  mockito: ^5.0.0\n")
         r = self.run_tool()
         self.assertNotIn("trùng vai trò", r.stdout)
