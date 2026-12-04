@@ -150,6 +150,20 @@ class AffectedTest(unittest.TestCase):
         d = self.run_tool("--files", "lib/router.dart", "--max-ratio", "1")
         self.assertEqual(d["tests"], ["test/app_test.dart"])
 
+    def test_changing_a_hub_no_test_imports_runs_everything(self):
+        """Hub nối cả app; sửa nó mà đáp "không test nào chạm tới" là bỏ lọt đúng chỗ rủi ro nhất."""
+        self.write("lib/router.dart", "import 'package:app/features/b/b.dart';\n")
+        self.write(".claude/instructions/toolchain.json", json.dumps(dict(TOOLCHAIN, affected_hubs=["lib/router.dart"])))
+        d = self.run_tool("--files", "lib/router.dart", "--max-ratio", "1")
+        self.assertEqual(d["mode"], "all")
+        self.assertIn("lib/router.dart là hub", d["reason"])
+
+    def test_files_can_be_given_as_plain_arguments(self):
+        d = self.run_tool("lib/features/b/b.dart", "--max-ratio", "1")
+        self.assertEqual(d["tests"], ["test/b_test.dart"])
+        d = self.run_tool("--files", "lib/features/b/b.dart", "lib/features/b/b.dart", "--max-ratio", "1")
+        self.assertEqual(d["tests"], ["test/b_test.dart"])
+
     def test_text_output_lists_tests_and_command(self):
         r = subprocess.run([sys.executable, str(TOOL), "--root", str(self.root),
                             "--files", "lib/features/b/b.dart"], capture_output=True, text=True)
