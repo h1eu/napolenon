@@ -13,7 +13,7 @@ Cập nhật: <YYYY-MM-DD> · Sinh bởi /start-build · Người sửa tay đư
 - Nền tảng: <iOS / Android / web / desktop>
 - Ngôn ngữ & framework: <Flutter 3.x / Kotlin 2.x + Compose / ...>
 - Kiến trúc: <một dòng, chi tiết ở architecture.md>
-- State: <BLoC / MVI / MVVM>
+- State: <BLoC / MVI / MVVM / không áp dụng>
 - Backend: <có sẵn / tự làm / mock>
 
 ## Tài liệu nguồn

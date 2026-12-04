@@ -258,6 +258,11 @@ class DocsTest(unittest.TestCase):
         self.assertIn("setup-agents", start)
         self.assertNotIn('rồi: "Chạy `/setup-agents`', start)       # tự làm, không nhắc người dùng chạy
 
+    def test_templates_allow_not_applicable(self):
+        for rel in ("templates/architecture.md", "templates/project.md", "skills/architecture-interview/SKILL.md"):
+            self.assertIn("không áp dụng", (C / rel).read_text(encoding="utf-8"), rel)
+        self.assertIn("xoá bước đó", (C / "templates/feature-skill.md").read_text(encoding="utf-8"))
+
     def test_codegraph_init_always_indexes(self):
         # `codegraph init` trần tạo DB rỗng mà `status` vẫn báo "up to date": agent làm đúng chữ sẽ truy vấn ra rỗng
         files = [*C.rglob("*.md"), *C.glob("tools/*.py"), ROOT / "README.md", ROOT / "tests/smoke.md"]

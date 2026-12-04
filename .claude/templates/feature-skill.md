@@ -9,6 +9,7 @@ description: "Tạo một feature mới đúng kiến trúc của dự án này:
 Kiến trúc: <một dòng>. Chi tiết: `.claude/instructions/architecture.md`.
 
 ## Thứ tự tạo
+<Bước nào kiến trúc dự án không có (tầng, DI, route, codegen) → xoá bước đó và đánh số lại; không để bước rỗng.>
 1. `<path>/features/<tên>/` với các thư mục: <liệt kê>
 2. domain: <entity, repository interface, use case — tên file theo conventions>
 3. data: <model/DTO, datasource, repository impl, mapper>

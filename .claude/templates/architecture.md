@@ -1,5 +1,7 @@
 # Kiến trúc
 
+Mục nào dự án không có (không UI, không DI, không navigation, không state dùng chung) → giữ tiêu đề, thay nội dung bằng một dòng "không áp dụng — vì …". Không điền cho đủ.
+
 ## Tầng
 ```
 <sơ đồ tầng và hướng phụ thuộc, vd:>
@@ -11,7 +13,7 @@ presentation → domain ← data
 - core: <dùng chung gì; điều kiện để một thứ vào core>
 
 ## Quản lý state
-- Pattern: <BLoC / MVI / MVVM>
+- Pattern: <BLoC / MVI / MVVM / không áp dụng — vì …>
 - Một <bloc/store/viewmodel> cho mỗi <màn hình / feature>
 - State: <sealed / status enum + copyWith / data class bất biến>
 - Side effect one-shot: <cách làm>
