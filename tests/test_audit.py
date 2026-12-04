@@ -173,6 +173,15 @@ class AuditTest(unittest.TestCase):
         self.assertIn("lib/data/big.dart", d["orphans"])
         self.assertGreaterEqual(d["external"].get("package:flutter", 0), 1)
 
+    def test_codegraph_sibling_file_import_is_not_external(self):
+        """`import 'user.dart'` cùng thư mục là file của dự án, không phải gói ngoài."""
+        make_db_real_schema(self.root / ".codegraph/codegraph.db", FILES, EDGES,
+                            imports_external=[("lib/domain/user.dart", "ok_repository.dart"),
+                                              ("lib/domain/user.dart", "dart:async")])
+        d = run_json(self.root)
+        self.assertEqual(d["source"], "codegraph")
+        self.assertEqual(d["external"], {"dart:async": 1})
+
     def test_scan_resolves_kotlin_by_package(self):
         """import a.b.X → file khai báo `package a.b` chứa X."""
         src = self.root / "app/src/main/kotlin"

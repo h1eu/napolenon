@@ -143,6 +143,17 @@ class ConformTest(unittest.TestCase):
             self.assertIn("khong-co-loai", r.stderr)
             self.assertNotIn("Traceback", r.stderr)
 
+    def test_glob_given_as_list_exit2_with_the_rule_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            rules = Path(d) / "rules.json"
+            rules.write_text(json.dumps({"rules": [{"id": "mau", "type": "forbidden-pattern", "in": ["lib/**"],
+                                                    "regex": "x"}]}))
+            r = run("--root", str(FIX), "--rules", str(rules))
+            self.assertEqual(r.returncode, 2)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertIn("rule mau", r.stderr)
+            self.assertIn("một chuỗi glob", r.stderr)
+
     def test_bad_regex_exit2(self):
         with tempfile.TemporaryDirectory() as d:
             rules = Path(d) / "rules.json"

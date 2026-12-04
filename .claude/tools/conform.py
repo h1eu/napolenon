@@ -225,6 +225,9 @@ def load_rules(rules_path):
                 raise ValueError(f"rule {r['id']}: loại '{r['type']}' không có; có: {sorted(REQUIRED)}")
             for k in [NO_IN.get(r["type"], "in")] + REQUIRED[r["type"]]:
                 r[k]
+            if not isinstance(rule_glob(r), str):
+                raise TypeError(f"rule {r['id']}: phạm vi file phải là một chuỗi glob, vd \"lib/**\" "
+                                f"(nhiều thư mục → \"lib/{{a,b}}/**\" hoặc tách thành hai rule)")
             if r["type"] == "forbidden-pattern":
                 re.compile(r["regex"])
             if r["type"] == "naming":
