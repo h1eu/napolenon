@@ -954,7 +954,18 @@ class QuickTest(unittest.TestCase):
         self.assertEqual((t["status"], t["title"]), ("in_progress", "sửa lỗi nút đăng xuất"))
         self.assertEqual(t["files"], ["lib/a.dart", "test/a_test.dart"])
         self.assertTrue(t["spans"] and not t["spans"][-1][1])            # usage.py đo được công sức
+
+    def test_one_quick_task_at_a_time(self):
+        run(self.root, "quick", "việc một")
+        r = run(self.root, "quick", "việc hai")
+        self.assertEqual(r.returncode, 1)
+        for s in ("#1", "việc một", "task done _quick 1", "task block _quick 1"):
+            self.assertIn(s, r.stderr, s)
+        self.assertEqual(len(self.quick()["tasks"]), 1)
+        run(self.root, "task", "block", "_quick", "1", "chờ design")       # việc bị chặn không giữ chỗ
         self.assertEqual(run(self.root, "quick", "việc hai").stdout.strip(), "2")
+        run(self.root, "task", "done", "_quick", "2", "--skip-tests", "--skip-conform")
+        self.assertEqual(run(self.root, "quick", "việc ba").stdout.strip(), "3")
 
     def test_quick_task_closes_through_the_same_gate(self):
         write(self.root, ".claude/instructions/rules.json", json.dumps({"rules": [

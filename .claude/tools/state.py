@@ -593,6 +593,10 @@ def cmd_quick(root, a):
         die("quick cần mô tả việc: state.py quick \"<việc>\" [--files a,b]")
     state = load_state(root)
     f = state["features"].setdefault(QUICK, {"step": "build", "tasks": [], "verify": [], "human": [], "updated": now()})
+    # hai việc nhỏ cùng mở thì diff và test theo diff của chúng gộp vào nhau
+    for cur in (x for x in f["tasks"] if x["status"] == "in_progress"):
+        die(f"việc nhỏ #{cur['id']} còn dở: {cur['title']}\n→ đóng: state.py task done {QUICK} {cur['id']}"
+            f" · gác lại: state.py task block {QUICK} {cur['id']} \"<lý do>\"")
     t = new_task(f, title, a)
     start_task(root, state, t)
     f["updated"] = now()
