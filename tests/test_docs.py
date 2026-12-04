@@ -115,7 +115,7 @@ class DocsTest(unittest.TestCase):
         self.assertIn("nguyên văn", text)
 
     def test_feature_loop_names_spec_plan_paths(self):
-        text = (C / "skills" / "feature-loop" / "SKILL.md").read_text(encoding="utf-8")
+        text = (C / "skills" / "auto" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("docs/napoleon/features/<tên>/spec.md", text)
         self.assertIn("docs/napoleon/features/<tên>/plan.md", text)
         self.assertIn("docs/superpowers", text)  # phải nói rõ KHÔNG dùng
@@ -185,7 +185,7 @@ class DocsTest(unittest.TestCase):
         self.assertIn("routes.md", claude)
         for rel in ("commands/where.md", "commands/report.md"):
             self.assertIn("implementation.py", (C / rel).read_text(encoding="utf-8"), rel)
-        loop = (C / "skills/feature-loop/SKILL.md").read_text(encoding="utf-8")
+        loop = (C / "skills/auto/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("--routes", loop)
         self.assertIn("routes.md", loop)
         self.assertIn("routes.md", (C / "skills/architecture-interview/SKILL.md").read_text(encoding="utf-8"))
@@ -197,7 +197,7 @@ class DocsTest(unittest.TestCase):
         claude = (C / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("Viết ít nhất mà đủ", claude)
         self.assertIn("ngoài spec", claude)
-        self.assertIn("Viết ít nhất mà đủ", (C / "skills/feature-loop/SKILL.md").read_text(encoding="utf-8"))
+        self.assertIn("Viết ít nhất mà đủ", (C / "skills/auto/SKILL.md").read_text(encoding="utf-8"))
         verifier = (C / "agents/verifier.md").read_text(encoding="utf-8")
         self.assertGreaterEqual(verifier.count("Code thừa"), 2, "verifier cần bước soi và dòng trả về")
         step = next(l for l in verifier.splitlines() if "Code thừa:" in l and l[0].isdigit())
@@ -219,7 +219,7 @@ class DocsTest(unittest.TestCase):
         self.assertNotIn("mỗi lượt một bước", claude)
         for s in ("chạy liền tới `done`", "Tự quyết", "khó đảo ngược", "DỪNG"):
             self.assertIn(s, claude, s)
-        loop = (C / "skills/feature-loop/SKILL.md").read_text(encoding="utf-8")
+        loop = (C / "skills/auto/SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("dừng chờ người dùng", loop)
         self.assertNotIn("chưa duyệt bước này", loop)
         for s in ("## Khi nào dừng", "## Tự quyết hay hỏi", "plancheck.py", "--reqs", "--new", "task set",
@@ -230,6 +230,15 @@ class DocsTest(unittest.TestCase):
         self.assertIn("--reqs", cmd)
         self.assertIn("## Tự quyết", (C / "templates/spec.md").read_text(encoding="utf-8"))
         self.assertIn("--reqs", (C / "templates/plan.md").read_text(encoding="utf-8"))
+
+    def test_feature_loop_skill_is_gone(self):
+        self.assertFalse((C / "skills/feature-loop").exists())
+        text = (C / "skills/auto/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("name: auto\n", text)
+        for p in [*C.glob("commands/*.md"), *C.glob("skills/*/SKILL.md"), *C.glob("agents/*.md"),
+                  *C.glob("templates/*.md"), C / "CLAUDE.md", ROOT / "README.md"]:
+            self.assertNotIn("feature-loop", p.read_text(encoding="utf-8"), p.name)
+        self.assertIn(".claude/skills/feature-loop", (ROOT / "install.sh").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

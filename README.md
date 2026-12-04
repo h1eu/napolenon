@@ -139,7 +139,7 @@ Nằm trong [`.claude/CLAUDE.md`](.claude/CLAUDE.md), dưới 100 dòng, luôn n
 | Tìm trước, viết sau — không tạo bản thứ hai của thứ đã có trong `core/` | bước build gọi `codegraph_search`; verifier có mục "Code trùng" |
 | Comment chỉ cho "vì sao" | `conform.py` rule `max-comment-ratio` |
 | Quy ước chung của bạn áp mọi dự án, không hỏi lại | khối "Chung" trong `templates/conventions.md` copy nguyên văn vào mỗi dự án; `/start-build` chỉ hỏi bổ sung |
-| Viết ít nhất mà đủ: codebase → thư viện chuẩn → thư viện đã cài → một dòng → tối thiểu; không thêm gì ngoài spec | bước build của `feature-loop`; verifier có mục "Code thừa"; ô "Không có code thừa so với spec" trong `verify.md` chặn `done` |
+| Viết ít nhất mà đủ: codebase → thư viện chuẩn → thư viện đã cài → một dòng → tối thiểu; không thêm gì ngoài spec | bước build của skill `auto`; verifier có mục "Code thừa"; ô "Không có code thừa so với spec" trong `verify.md` chặn `done` |
 | Báo xong kèm phần chưa làm: đã bỏ qua gì, chưa kiểm gì, rủi ro nào | `CLAUDE.md`; chưa có chỗ chặn bằng máy |
 | Thiết kế là luật (kiến trúc lẫn UI); muốn lệch → hỏi → ADR | `architecture.md`, `module-map.md`, mục "Design nguồn" trong spec; `audit.py` bắt vượt ranh giới; verifier đối chiếu design |
 | Mơ hồ → phân loại: đảo ngược được thì tự quyết và ghi lại; khó đảo ngược hoặc sản phẩm/UX thì hỏi một câu trắc nghiệm, dừng chờ | `CLAUDE.md`; mục "Tự quyết hay hỏi" của skill vòng feature; mục `## Tự quyết` trong spec |
@@ -165,7 +165,7 @@ Trong repo này:
 │   ├── architecture-interview/   phỏng vấn + references/ (clean, MVI, BLoC, MVVM, DI, navigation, testing)
 │   ├── writing-conventions/  conventions.md ↔ rules.json
 │   ├── generating-project-agents/  tiêu chí skill vs agent
-│   ├── feature-loop/         5 bước, điều kiện vào/ra
+│   ├── auto/                 vòng feature tự chạy: 5 bước, cổng, khi nào tự quyết, khi nào dừng
 │   ├── verifying/            3 lớp
 │   └── using-codegraph/      câu hỏi → tool
 ├── agents/                   verifier.md (đối chiếu spec) · bug-hunter.md (săn lỗi vận hành) · perf-hunter.md (tìm nguyên nhân giật)

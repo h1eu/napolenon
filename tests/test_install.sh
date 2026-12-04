@@ -83,5 +83,26 @@ assert_eq "$RC" "0"
 echo "$OUT" | grep -q "install.sh | sh" || fail "không gợi ý lệnh cài codegraph"
 ok
 
+echo "test_update_removes_retired_skill"
+T=$(tmp); mkdir -p "$T/.claude/skills/feature-loop"; echo OLD > "$T/.claude/skills/feature-loop/SKILL.md"
+OUT=$(bash "$INSTALL" "$T" --update)
+[ ! -e "$T/.claude/skills/feature-loop" ] || fail "--update không gỡ skill feature-loop cũ"
+[ -f "$T/.claude/skills/auto/SKILL.md" ] || fail "thiếu skill auto sau khi cài"
+echo "$OUT" | grep -q "đã gỡ: .claude/skills/feature-loop" || fail "không báo đã gỡ skill cũ"
+ok
+
+echo "test_plain_install_keeps_retired_skill_and_warns"
+T=$(tmp); mkdir -p "$T/.claude/skills/feature-loop"; echo OLD > "$T/.claude/skills/feature-loop/SKILL.md"
+OUT=$(bash "$INSTALL" "$T")
+assert_eq "$(cat "$T/.claude/skills/feature-loop/SKILL.md")" "OLD"
+echo "$OUT" | grep -q "còn bản cũ: .claude/skills/feature-loop" || fail "không nhắc còn skill cũ"
+ok
+
+echo "test_fresh_install_says_nothing_about_retired_skill"
+T=$(tmp)
+OUT=$(bash "$INSTALL" "$T")
+echo "$OUT" | grep -q "feature-loop" && fail "cài mới mà nhắc tới skill cũ"
+ok
+
 echo "install: $PASS nhóm, $FAIL lỗi"
 [ "$FAIL" -eq 0 ]

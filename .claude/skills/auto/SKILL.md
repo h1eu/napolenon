@@ -1,9 +1,9 @@
 ---
-name: feature-loop
-description: Vòng đời một feature spec → plan → build → verify → done, với state.py và skill superpowers ở mỗi bước. Dùng trong /feature, hoặc khi tiếp tục một feature dở ở phiên mới.
+name: auto
+description: "Vòng feature tự chạy spec → plan → build → verify → done: khi nào tự quyết, khi nào dừng hỏi, cổng state.py ở mỗi bước. Dùng trong /feature, hoặc khi tiếp tục một feature dở ở phiên mới."
 ---
 
-# Vòng đời feature
+# Vòng feature tự chạy
 
 Không truyền bước → chạy liền từ bước hiện tại tới `done`. Truyền bước → chỉ làm bước đó.
 Trạng thái thật nằm ở `state.py`. Đọc trước, ghi sau mỗi bước. Không nhảy bước.

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Cài napoleon vào một dự án: install.sh <đường-dẫn-dự-án> [--update]   (thứ tự tuỳ ý)
 #  - Không ghi đè file đã có (in "bỏ qua: ...").
-#  - --update: ghi đè file thuộc bộ napoleon (commands, skills lõi, agents lõi, tools, templates, CLAUDE.md).
+#  - --update: ghi đè file thuộc bộ napoleon (commands, skills lõi, agents lõi, tools, templates, CLAUDE.md),
+#    và gỡ skill lõi đã đổi tên (danh sách RETIRED). Không --update thì chỉ nhắc.
 #  - Không bao giờ đè: .claude/settings.json, .mcp.json (in hướng dẫn gộp), .claude/instructions/, .claude/rules/, docs/napoleon/.
 set -euo pipefail
 
@@ -34,6 +35,17 @@ while IFS= read -r -d '' f; do
   mkdir -p "$(dirname "$dst")"
   cp "$f" "$dst"; copied=$((copied+1))
 done < <(find "$SRC/.claude" -type f -not -path "*/__pycache__/*" -not -name "*.pyc" -not -name ".DS_Store" -print0)
+
+# 1b. Skill lõi đã đổi tên: bản cũ nằm cạnh bản mới thì Claude Code nạp cả hai và hai bên nói khác nhau
+RETIRED=(".claude/skills/feature-loop")
+for rel in "${RETIRED[@]}"; do
+  [ -e "$TARGET/$rel" ] || continue
+  if [ "$UPDATE" -eq 1 ]; then
+    rm -rf "${TARGET:?}/$rel"; echo "đã gỡ: $rel (đã đổi tên)"
+  else
+    echo "còn bản cũ: $rel — chạy lại với --update để gỡ"
+  fi
+done
 
 # 2. settings.json: không bao giờ đè
 if [ -e "$TARGET/.claude/settings.json" ]; then
