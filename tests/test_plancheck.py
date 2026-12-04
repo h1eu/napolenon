@@ -124,6 +124,13 @@ class PlanCheckTest(unittest.TestCase):
         self.assertIn("task #1: symbol 'Ghost' không có trong index codegraph", r.stdout)
         self.assertNotIn("'LoginCubit'", r.stdout)
 
+    def test_runs_from_project_root_without_root_flag(self):
+        self.index("A")
+        self.add("--files", "lib/a.dart", "--reqs", "1,2,3", "--symbols", "A")
+        r = subprocess.run([sys.executable, str(TOOL), "login"], cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
     def test_no_index_or_broken_index_skips_symbols_only(self):
         self.add("--files", "lib/ghost.dart", "--reqs", "1,2,3", "--symbols", "Ghost")
         for broken in (False, True):
