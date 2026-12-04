@@ -255,6 +255,13 @@ class StackTest(unittest.TestCase):
         self.write("package.json", json.dumps({"dependencies": {"redux": "^5", "zustand": "^4"}}))
         self.assertIn("trùng vai trò: state (redux, zustand)", self.run_tool().stdout)
 
+    def test_duplicate_line_names_one_package_per_family(self):
+        self.write("pubspec.yaml", "name: a\ndependencies:\n  bloc: ^8.0.0\n  flutter_bloc: ^8.0.0\n  provider: ^6.0.0\n"
+                                   "  hive: ^2.0.0\n  hive_flutter: ^1.0.0\n  shared_preferences: ^2.0.0\n")
+        out = self.run_tool().stdout
+        self.assertIn("trùng vai trò: state management (bloc, provider)", out)
+        self.assertNotIn("key-value", out)          # hộp dữ liệu và cài đặt nhỏ là hai việc, hay dùng chung
+
     def test_empty_project(self):
         r = self.run_tool()
         self.assertEqual(r.returncode, 0, r.stderr)

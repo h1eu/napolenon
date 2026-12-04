@@ -43,7 +43,8 @@ ROLES = {
     "go_router": "navigation", "auto_route": "navigation", "go_router_builder": "navigation (sinh code)",
     "dio": "HTTP", "http": "HTTP", "retrofit": "HTTP (sinh code)", "chopper": "HTTP",
     "drift": "DB SQLite", "drift_flutter": "DB SQLite", "drift_dev": "DB (sinh code)", "sqflite": "DB SQLite",
-    "isar": "DB", "hive": "key-value", "hive_flutter": "key-value", "shared_preferences": "key-value",
+    "isar": "DB", "hive": "key-value (hộp dữ liệu)", "hive_flutter": "key-value (hộp dữ liệu)",
+    "shared_preferences": "cài đặt nhỏ",
     "flutter_secure_storage": "lưu bí mật (Keychain/Keystore)", "objectbox": "DB",
     "freezed": "model bất biến (sinh code)", "freezed_annotation": "model bất biến (sinh code)",
     "json_serializable": "JSON (sinh code)", "json_annotation": "JSON (sinh code)", "build_runner": "chạy sinh code",
@@ -88,13 +89,22 @@ def family(name):
 
 
 def duplicate_roles(deps):
-    """[[vai trò, [gói…]]] — vai trò có từ hai họ thư viện trở lên trong thư viện chính (không tính dev/test)."""
+    """[[vai trò, [gói…]]] — vai trò có từ hai họ thư viện trở lên trong thư viện chính (không tính dev/test).
+
+    Mỗi họ góp một tên (tên ngắn nhất): người đọc phải chọn giữa các họ, không phải giữa bloc và flutter_bloc.
+    """
     by_role = {}
     for name, _decl, _used, role in deps:
         if role:
             by_role.setdefault(role, []).append(name)
-    return [[role, sorted(names)] for role, names in sorted(by_role.items())
-            if len({family(n) for n in names}) > 1 and not any(set(names) <= c for c in COMPANIONS)]
+    out = []
+    for role, names in sorted(by_role.items()):
+        one = {}
+        for n in sorted(names, key=lambda x: (len(x), x)):
+            one.setdefault(family(n), n)
+        if len(one) > 1 and not any(set(names) <= c for c in COMPANIONS):
+            out.append([role, sorted(one.values())])
+    return out
 
 
 def read(root, rel):
