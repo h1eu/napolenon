@@ -62,21 +62,20 @@ cd /đường/dẫn/dự/án && codegraph init
 
 ```
 # bỏ PRD vào docs/sources/prd/, Figma export vào docs/sources/design/, API docs vào docs/sources/api/
-/start-build Flutter + BLoC + clean architecture
-/setup-agents
+/start-build Flutter + BLoC + clean architecture   # xong phỏng vấn thì tự chạy luôn phần /setup-agents
 /feature login   # dán đề bài → brief.md → spec → plan → build → verify → done
 ```
 
 **Dự án có sẵn**
 
 ```
-/map-codebase
-/start-build
-/setup-agents
+/start-build     # có code mà chưa có codebase-report.md thì tự map trước (phần việc của /map-codebase)
 /feature <tên>
 ```
 
-**Mỗi ngày**: mở Claude Code → hook in 5 dòng "đang ở đâu" → `/feature <tên>` chạy tiếp từ bước đang dở tới `done`. Quên thì `/where`. Muốn số liệu thì `/report`. Thấy lỗi lặp thì `/retro`. Tài liệu trong `docs/sources/` đổi thì `/sync-docs`.
+`/map-codebase` và `/setup-agents` vẫn chạy riêng được: muốn báo cáo lại cấu trúc, hoặc kiến trúc đổi cần sinh lại rule.
+
+**Mỗi ngày**: mở Claude Code → hook in 5 dòng "đang ở đâu" → `/feature <tên>` chạy tiếp từ bước đang dở tới `done`. Việc nhỏ, sửa bug thì `/quick <việc>`. Quên thì `/where`. Muốn số liệu thì `/report`. Thấy lỗi lặp thì `/retro`. Tài liệu trong `docs/sources/` đổi thì `/sync-docs`.
 
 Kịch bản chạy tay đầy đủ 15 phút: [tests/smoke.md](tests/smoke.md).
 
@@ -88,7 +87,8 @@ Kịch bản chạy tay đầy đủ 15 phút: [tests/smoke.md](tests/smoke.md).
 | `/start-build [mô tả \| đường dẫn tài liệu]` | Đọc `docs/sources/`, phỏng vấn 8 chủ đề một câu một lần. Quy ước không hỏi từng cái: baseline chung + theo stack, bạn chỉ bổ sung | `.claude/instructions/` (project, architecture, conventions, module-map, rules.json, toolchain.json, ADR), khung thư mục rỗng, `features.md`, `state.json` |
 | `/setup-agents` | Đọc `instructions/` | `.claude/rules/*.md` theo path, `skills/project-new-feature`, `commands/project-*` cho tác vụ lặp, agent chỉ khi có lý do. Chạy lại được |
 | `/feature <tên> [bước]` | Chạy liền spec → plan → build → verify → done; kèm bước thì chỉ làm bước đó. Câu hỏi kỹ thuật đảo ngược được thì tự quyết và ghi lại; chỉ dừng hỏi việc khó đảo ngược, sản phẩm/UX, hoặc khi tool in `DỪNG` | `docs/napoleon/features/<tên>/{spec,plan,verify}.md`, `state.json` |
-| `/where` | `state.py show` + journal | Không suy luận thêm. Không đặt tên `/status` vì trùng lệnh có sẵn của Claude Code |
+| `/quick <việc>` | Việc nhỏ (sửa bug, chỉnh nhỏ) không cần spec/plan: `state.py quick` tạo và start một task, bug thì test đỏ trước | Task trong `_quick` của `state.json`, đóng bằng `task done _quick <id>` qua cùng cổng conform + test; việc lớn thì bị đẩy sang `/feature` |
+| `/where` | `state.py show` + journal + kiểm thứ đã cũ (`stack.md`, index codegraph, `docs/sources/`) | Không suy luận thêm. Không đặt tên `/status` vì trùng lệnh có sẵn của Claude Code |
 | `/stack` | `stack.py` đọc manifest + lockfile | `docs/napoleon/stack.md`: Flutter/Dart, Android (compile/target/minSdk, AGP, Kotlin, Gradle), iOS target, thư viện kèm phiên bản đang dùng và vai trò. Ghi chú của bạn bên dưới khối sinh được giữ |
 | `/perf <màn\|flow>` | Cần máy Android thật cắm sẵn, bản release. Khai ca đo, `perf.py` đo mốc, agent `perf-hunter` chỉ nghi phạm, sửa từng thứ một và đo lại; thay đổi "trong nhiễu" bị hoàn lại | Ca trong `toolchain.json`, baseline ở `docs/napoleon/perf.json`, mỗi sửa có ích một commit |
 | `/report` | `report.py` | `reports/roadmap.html`, mọi số có ghi nguồn |

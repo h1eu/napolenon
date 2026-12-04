@@ -25,9 +25,13 @@ Mỗi dòng một yêu cầu kiểm được. Verifier đối chiếu từng s�
 - Endpoint / bảng: <… — nguồn docs/sources/api/<file>>
 - Thư viện ngoài dùng: <tên@version — đã tra context7: có/chưa>
 
-## Lỗi & trạng thái rỗng
+## Lỗi, trạng thái rỗng & biên
+Dòng nào không áp dụng thì ghi "không áp dụng — vì …"; không xoá dòng.
 - <mạng lỗi → …>
 - <không có dữ liệu → …>
+- Giới hạn (0, một, rất nhiều; độ dài tối đa; số âm) → <…>
+- Thứ tự (sắp xếp khi trùng giá trị; hai phản hồi về ngược thứ tự) → <…>
+- Định dạng (tiếng Việt có dấu, emoji, khoảng trắng đầu cuối; số thập phân; múi giờ) → <…>
 
 ## Kịch bản lần hai
 Mỗi dòng áp dụng là một yêu cầu có test: viết dạng `- <số>. …`, đánh số nối tiếp mục "Yêu cầu" (cổng sang build đòi có task nhận số đó). Không áp dụng thì bỏ số, ghi "không áp dụng — vì …".

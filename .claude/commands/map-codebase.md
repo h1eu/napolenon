@@ -12,4 +12,4 @@ Dùng skill `using-codegraph`.
    - `## Nhận xét` — ≤ 10 dòng: pattern nhất quán hay lẫn lộn, cycles đáng ngại, module phình, chỗ không ai gọi.
    - `## Câu hỏi cho bạn` — 3–5 câu, chỗ agent không chắc (vd: "lib/legacy/ còn dùng không?").
 5. `python3 .claude/tools/stack.py` → `docs/napoleon/stack.md` (tech stack + phiên bản thư viện). Thêm một dòng vào report: "Tech stack: xem `docs/napoleon/stack.md`".
-6. In đường dẫn report và câu: "Dự án chưa có `.claude/instructions/` → chạy `/start-build`, mình sẽ đọc report này thay vì hỏi từ đầu."
+6. In đường dẫn report. Chưa có `.claude/instructions/project.md` → thêm câu: "Dự án chưa có `.claude/instructions/` → chạy `/start-build`, mình sẽ đọc report này thay vì hỏi từ đầu."

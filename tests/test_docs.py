@@ -49,7 +49,7 @@ class DocsTest(unittest.TestCase):
         cmds = sorted(C.glob("commands/*.md"))
         self.assertEqual({c.stem for c in cmds},
                          {"map-codebase", "start-build", "setup-agents", "feature", "where", "report", "retro", "sync-docs",
-                          "stack", "perf"})
+                          "stack", "perf", "quick"})
         for c in cmds:
             fm = frontmatter(c)
             self.assertIsNotNone(fm, c)
@@ -235,6 +235,28 @@ class DocsTest(unittest.TestCase):
         self.assertIn("--reqs", cmd)
         self.assertIn("## Tự quyết", (C / "templates/spec.md").read_text(encoding="utf-8"))
         self.assertIn("--reqs", (C / "templates/plan.md").read_text(encoding="utf-8"))
+
+    def test_quick_command_keeps_the_gate(self):
+        quick = (C / "commands/quick.md").read_text(encoding="utf-8")
+        for s in ("state.py quick", "task done _quick", "test đỏ", "/feature", "--skip-"):
+            self.assertIn(s, quick, s)
+        self.assertIn("/quick", (C / "CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertIn("/quick", (ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_spec_template_asks_for_boundaries(self):
+        text = (C / "templates/spec.md").read_text(encoding="utf-8")
+        section = text.split("## Lỗi, trạng thái rỗng & biên", 1)[1].split("\n## ", 1)[0]
+        for k in ("Giới hạn", "Thứ tự", "Định dạng"):
+            self.assertIn(k, section, k)
+
+    def test_where_checks_staleness_and_start_build_chains(self):
+        where = (C / "commands/where.md").read_text(encoding="utf-8")
+        for s in ("stack.py --check", "codegraph status", "sources.py diff"):
+            self.assertIn(s, where, s)
+        start = (C / "commands/start-build.md").read_text(encoding="utf-8")
+        self.assertIn("map-codebase", start)
+        self.assertIn("setup-agents", start)
+        self.assertNotIn('rồi: "Chạy `/setup-agents`', start)       # tự làm, không nhắc người dùng chạy
 
     def test_feature_loop_skill_is_gone(self):
         self.assertFalse((C / "skills/feature-loop").exists())
