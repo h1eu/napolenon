@@ -17,7 +17,8 @@ Theo `templates/conventions.md`: 4 khối (Chung · Theo stack · Bổ sung củ
 | "Tầng A không được import B" | `forbidden-import` `{in, forbid[]}` | domain cấm `package:flutter/**` |
 | "Feature không import feature khác" | `no-sibling-import` `{base, allow[]}` | `base: lib/features`, `allow: ["shared"]` — một rule thay cho N² rule |
 | "File loại X phải có class tên kết thúc Y" | `naming` `{in, class_regex}` | `*_bloc.dart` → `.*Bloc$` |
-| "File loại X phải nằm trong thư mục Y" | `location` `{pattern, must_be_under}` | `*_repository_impl.dart` dưới `lib/**/data/` |
+| "File loại X phải nằm trong thư mục Y" | `location` `{pattern, must_be_under}` | `*_repository_impl.dart` dưới `lib/**/data/`; nhiều chỗ được → list `["test/", "integration_test/"]` |
+| "Comment viết bằng ngôn ngữ L" | `comment-language` `{in, require_regex, min_words, allow[]}` | tiếng Việt: `require_regex` là lớp chữ có dấu, `min_words: 3` |
 | "File không quá N dòng" | `max-lines` `{in, max}` | 400 |
 | "Hàm không quá N dòng" | `max-function-lines` `{in, max, allow_functions[]}` | 40 |
 | "Hàm không quá N tham số" | `max-params` `{in, max, constructors, allow_functions[]}` | 5; `constructors: false` bỏ qua constructor của data class; `allow_functions` tha đích danh, lý do ghi ở conventions.md |

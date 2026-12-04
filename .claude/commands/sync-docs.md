@@ -14,5 +14,5 @@ argument-hint: [tên feature để chỉ soi spec của nó]
    - (a) sửa đúng dòng trong `instructions/*.md`, `features.md`, `spec.md`. Kiến trúc/quy ước/ranh giới module đổi → ADR từ `.claude/templates/adr.md`. Feature ở `build`/`verify` bị ảnh hưởng → `python3 .claude/tools/state.py task add <tên> "đồng bộ tài liệu: <việc>"` (đang ở `verify` → `feature step <tên> build` trước khi làm task); ở `spec`/`plan` → thêm dòng vào mục "Câu hỏi đã chốt" của `spec.md`. `brief.md` không sửa.
    - (b) ADR ngắn ghi lý do giữ, trạng thái "chấp nhận".
    - (c) ghi một dòng vào `docs/napoleon/journal.md`: `sync-docs: để sau — <điểm lệch>`.
-8. `python3 .claude/tools/state.py sources mark`. Có feature trong state → `python3 .claude/tools/state.py session note <feature-liên-quan> "sync-docs: <N> điểm lệch, <tóm tắt quyết định>"`.
+8. `python3 .claude/tools/state.py sources mark`. Chỉ đồng bộ một phần → `sources mark --path <file>` cho từng file đã xử lý, file khác giữ mốc cũ. Có feature trong state → `python3 .claude/tools/state.py session note <feature-liên-quan> "sync-docs: <N> điểm lệch, <tóm tắt quyết định>"`.
 9. In tóm tắt ≤ 6 dòng, số lấy từ output tool: file đổi, điểm lệch, quyết định từng điểm. Đã sửa `instructions/` → "Chạy `/setup-agents`." Đã sửa spec → "Chạy `/feature <tên> <bước hiện tại>`."

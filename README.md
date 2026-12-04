@@ -137,7 +137,8 @@ Nằm trong [`.claude/CLAUDE.md`](.claude/CLAUDE.md), dưới 100 dòng, luôn n
 | Quy tắc | Cơ chế ép |
 |---|---|
 | Codegraph trước grep | skill `using-codegraph`; `/map-codebase` và bước plan gọi codegraph; hook `guard.py` chặn grep đệ quy tên symbol có trong index và trả luôn kết quả trong lời chặn, `guard.py --post` nhắc các lần còn lọt |
-| Sửa file nguồn chỉ bằng Write/Edit | hook `guard.py` chặn `cat >`, `sed -i`, `tee`, python ghi file; mở lối bằng `NAPOLEON_ALLOW_BASH_WRITES=1` |
+| Sửa file nguồn chỉ bằng Write/Edit | hook `guard.py` chặn `cat >`, `sed -i`, `tee`, python ghi file (kể cả ghi qua biến đường dẫn); mở lối bằng `NAPOLEON_ALLOW_BASH_WRITES=1` |
+| Đóng task bằng `state.py task done` | hook `guard.py` chặn pipe sau `task done` (`\| tail` che mã thoát, commit sau `&&` vẫn chạy khi task trượt) |
 | Sửa code chỉ khi có task đang làm (`task start` ở build, hoặc `/quick`) | hook `guard.py` chặn Write/Edit file code khi không task nào `in_progress` ở feature đang build; mở lối bằng `NAPOLEON_ALLOW_UNTRACKED_EDITS=1` |
 | Không tự bỏ việc hay gọt yêu cầu khi không có người xem | `task drop` từ chối task duy nhất nhận một yêu cầu và ghi journal; cổng verify chặn khi spec mất yêu cầu so với lúc vào build |
 | Mỗi quy ước phải có chỗ chặn hoặc nhãn `[tay]` | `conform.py --coverage`; `/setup-agents` không kết thúc khi còn lỗi |
@@ -253,13 +254,14 @@ Soi code theo `instructions/rules.json`. In `path:dòng: rule-id: thông điệp
 |---|---|---|
 | `forbidden-import` | `in`, `forbid[]` | import cấm trong một vùng (domain không import Flutter) |
 | `naming` | `in`, `class_regex` | tên class trong file loại X |
-| `location` | `pattern`, `must_be_under` | file loại X phải nằm dưới thư mục Y |
+| `location` | `pattern`, `must_be_under` (tiền tố, glob, hoặc list) | file loại X phải nằm dưới thư mục Y |
 | `max-lines` | `in`, `max` | file quá dài |
 | `max-comment-ratio` | `in`, `max_ratio`, `min_lines` | quá nhiều comment |
 | `max-function-lines` | `in`, `max`, `allow_functions[]` | hàm quá dài |
 | `max-params` | `in`, `max`, `constructors`, `allow_functions[]` | hàm quá nhiều tham số (`constructors: false` để tha data class; `allow_functions` tha đích danh) |
 | `forbidden-pattern` | `in`, `regex`, `allow[]`, `message`, `skip_strings`, `allow_with_comment` | hardcode: mã màu, icon bộ khác, API cấm. Luôn bỏ dòng comment; `allow_with_comment` tha dòng có comment vì sao |
 | `no-sibling-import` | `base`, `allow[]` | feature import feature khác — một rule thay cho N² rule |
+| `comment-language` | `in`, `require_regex`, `min_words`, `allow[]` | comment sai ngôn ngữ: dòng comment có ≥ `min_words` từ Latin mà không khớp `require_regex` (vd chữ có dấu tiếng Việt); bỏ `code`, trích ngắn, URL, định danh, chỉ thị lint |
 
 Khoá `exclude` (list glob) ở cấp cao nhất loại code sinh khỏi mọi rule; `audit.py` và `affected.py` dùng chung danh sách đó.
 Glob kiểu fnmatch; `*` và `**` đều khớp qua `/`, `**/` khớp cả 0 thư mục. Import đọc bằng regex cho Dart, Kotlin, Swift, TS/JS, Python; hàm đọc bằng quét ký tự (`funcs.py`), không AST.
@@ -338,7 +340,7 @@ Trong `.claude/settings.json`. Chỉ `guard.py` chặn; các hook còn lại lu�
 
 | Event | Script | Làm gì |
 |---|---|---|
-| `PreToolUse` (Bash\|Grep\|Write\|Edit…) | `guard.py` | **chặn**: ghi file nguồn bằng Bash (`cat >`, `sed -i`, `tee`, python ghi file), Write/Edit thẳng vào `state.json`, Write/Edit file code dự án khi không task nào `in_progress` ở feature đang build (bỏ qua `.claude/`, `docs/napoleon/`, `docs/sources/`, `reports/`, file cấu hình `*.gradle.kts`/`*.config.js`; mở lối: `NAPOLEON_ALLOW_UNTRACKED_EDITS=1`), và grep đệ quy đúng một tên symbol có trong index codegraph (lời chặn mang luôn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng xuất hiện; không có lối thoát). Mở lối cho ghi file: `NAPOLEON_ALLOW_BASH_WRITES=1`. Mỗi quyết định ghi một dòng vào `reports/guard.jsonl`; `guard.py --stats [--json]` đếm lại, `/report` có mục "Hook chặn". Chính hook lỗi → cho lệnh qua (không khoá phiên), báo ra stderr và ghi dòng `crash` vào log |
+| `PreToolUse` (Bash\|Grep\|Write\|Edit…) | `guard.py` | **chặn**: ghi file nguồn bằng Bash (`cat >`, `sed -i`, `tee`, python ghi file, kể cả qua biến đường dẫn), pipe sau `state.py task done`, Write/Edit thẳng vào `state.json`, Write/Edit file code dự án khi không task nào `in_progress` ở feature đang build (bỏ qua `.claude/`, `docs/napoleon/`, `docs/sources/`, `reports/`, file cấu hình `*.gradle.kts`/`*.config.js`; mở lối: `NAPOLEON_ALLOW_UNTRACKED_EDITS=1`), và grep đệ quy đúng một tên symbol có trong index codegraph (lời chặn mang luôn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng xuất hiện; không có lối thoát). Mở lối cho ghi file: `NAPOLEON_ALLOW_BASH_WRITES=1`. Mỗi quyết định ghi một dòng vào `reports/guard.jsonl`; `guard.py --stats [--json]` đếm lại, `/report` có mục "Hook chặn". Chính hook lỗi → cho lệnh qua (không khoá phiên), báo ra stderr và ghi dòng `crash` vào log |
 | `PostToolUse` (Bash\|Grep) | `guard.py --post` | các lần grep tên symbol còn lọt cổng → nhắc dùng codegraph. Không chặn |
 | `PostToolUse` (Edit\|Write) | `check.sh` | format rồi analyze file vừa sửa theo `toolchain.json`; output trả về Claude qua `additionalContext`. Không có `toolchain.json` → im lặng |
 | `Stop` | `codegraph-sync.sh` | có file đổi và có codegraph → `codegraph sync` |

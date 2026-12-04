@@ -389,8 +389,11 @@ def render_truth(root, code):
         if not code.has_word(name):
             status = "thiếu"
         else:
-            test = r[3].replace("`", "").strip()
-            status = "có · test có" if test and (root / test).is_file() else "có · thiếu test"
+            tests = [t.strip() for t in r[3].replace("`", "").split(",") if t.strip()]
+            missing = [t for t in tests if not (root / t).is_file()]
+            status = ("có · thiếu test" if not tests
+                      else "có · thiếu test: " + ", ".join(missing) if missing
+                      else "có · test có")
         mgr_rows.append(r + [status])
     mgr = table(["Class", "Việc duy nhất", "Nằm ở", "Test", "Trong code"], mgr_rows) if mgr_rows else "chưa khai"
     return section("Nguồn sự thật", truth, src) + "\n" + section("Logic tái dùng", mgr, src)

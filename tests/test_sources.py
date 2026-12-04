@@ -56,6 +56,31 @@ class SourcesTest(unittest.TestCase):
         text = run(SOURCES, self.root, "diff").stdout
         self.assertIn("Không có gì đổi", text)
 
+    def test_mark_path_only_moves_that_file(self):
+        self.assertIn("chưa có mốc chung", run(STATE, self.root, "sources", "mark", "--path",
+                                               "docs/sources/prd/login.md").stderr + "")
+        (self.prd / "pay.md").write_text("v1\n", encoding="utf-8")
+        run(STATE, self.root, "sources", "mark")
+        at = json.loads(run(STATE, self.root, "sources", "show").stdout)["at"]
+        (self.prd / "login.md").write_text("v2\n", encoding="utf-8")
+        (self.prd / "pay.md").write_text("v2\n", encoding="utf-8")
+        (self.prd / "new.md").write_text("mới\n", encoding="utf-8")
+        r = run(STATE, self.root, "sources", "mark", "--path", "docs/sources/prd/login.md",
+                "--path", "docs/sources/prd/new.md")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        _, d = diff_json(self.root)
+        self.assertEqual((d["added"], d["changed"]), ([], ["docs/sources/prd/pay.md"]))
+        src = json.loads(run(STATE, self.root, "sources", "show").stdout)
+        self.assertEqual(src["at"], at, "mốc chung giữ nguyên")
+        self.assertEqual([p["path"] for p in src["partial"]], ["docs/sources/prd/login.md", "docs/sources/prd/new.md"])
+        (self.prd / "pay.md").unlink()
+        run(STATE, self.root, "sources", "mark", "--path", "docs/sources/prd/pay.md")
+        _, d = diff_json(self.root)
+        self.assertEqual((d["changed"], d["removed"]), ([], []))
+        r = run(STATE, self.root, "sources", "mark", "--path", "docs/other.md")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("không nằm trong", r.stdout + r.stderr)
+
     def test_change_add_remove_and_references(self):
         (self.prd / "pay.md").write_text("v1\n", encoding="utf-8")
         run(STATE, self.root, "sources", "mark")

@@ -208,6 +208,50 @@ class NewRuleTypesTest(unittest.TestCase):
         self.assertEqual([x["path"] for x in v], ["lib/features/login/data/stray_bloc.dart"])
         self.assertIn("lib/**/presentation/", v[0]["message"])
 
+    def test_location_accepts_a_list(self):
+        self.write("test/a_test.dart", "void main() {}\n")
+        self.write("integration_test/b_test.dart", "void main() {}\n")
+        self.write("lib/c_test.dart", "void main() {}\n")
+        rule = {"id": "tests-under-test", "type": "location", "pattern": "*_test.dart",
+                "must_be_under": ["test/", "integration_test/"]}
+        v = self.violations(rule)
+        self.assertEqual([x["path"] for x in v], ["lib/c_test.dart"])
+        self.assertIn("test/ hoặc integration_test/", v[0]["message"])
+
+    def test_location_rejects_empty_list(self):
+        r = run("--root", str(self.root), "--rules", self.rules(
+            {"id": "x", "type": "location", "pattern": "*.dart", "must_be_under": []}))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("must_be_under", r.stderr)
+
+    def test_comment_language_checks_each_comment_line(self):
+        vi = "(?i)[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]"
+        rule = {"id": "comment-vi", "type": "comment-language", "in": "lib/**", "require_regex": vi,
+                "allow": ["lib/core/**"], "message": "comment viết tiếng Việt có dấu"}
+        self.write("lib/core/theme/colors.dart", "// english is allowed in core here\n")
+        self.write("lib/features/home/home_page.dart",
+                   "// This is an english comment here\n"
+                   "// Đây là comment tiếng Việt có dấu\n"
+                   "/// Returns the `fooBar` value for \"Xem bản mới\" label\n"
+                   "/// ```dart\n"
+                   "/// final x = compute the thing now;\n"
+                   "/// ```\n"
+                   "// ignore: avoid_print because we need it\n"
+                   "// ignore: avoid_print vì cần in log\n"
+                   "final s = \"// not a comment at all here\";\n"
+                   "// fix `someCall` now\n"
+                   "/* block english comment spanning\n"
+                   "   another english line here */\n")
+        v = self.violations(rule)
+        self.assertEqual([(x["path"], x["line"]) for x in v],
+                         [("lib/features/home/home_page.dart", n) for n in (1, 3, 7, 11, 12)])
+        self.assertTrue(v[0]["message"].startswith("comment viết tiếng Việt có dấu: This is"))
+
+    def test_comment_language_rejects_bad_regex(self):
+        r = run("--root", str(self.root), "--rules", self.rules(
+            {"id": "x", "type": "comment-language", "in": "lib/**", "require_regex": "["}))
+        self.assertEqual(r.returncode, 2)
+
     def test_forbidden_import_honours_allow(self):
         rule = {"id": "theme-only-in-core", "type": "forbidden-import", "in": "lib/**",
                 "forbid": ["package:app/core/theme/**"], "allow": ["lib/features/login/**"]}

@@ -56,6 +56,7 @@ ROLES = {
     "camera": "camera", "mobile_scanner": "quét mã vạch", "google_mlkit_barcode_scanning": "quét mã vạch",
     "permission_handler": "quyền", "url_launcher": "mở link", "package_info_plus": "thông tin app",
     "connectivity_plus": "trạng thái mạng", "device_info_plus": "thông tin máy",
+    "alice": "xem log HTTP trong app (dev)", "alice_dio": "xem log HTTP trong app (dev)",
     "google_sign_in": "đăng nhập Google", "sign_in_with_apple": "đăng nhập Apple",
     "firebase_core": "Firebase", "firebase_auth": "Firebase Auth", "firebase_analytics": "analytics",
     "firebase_crashlytics": "crash report", "sentry_flutter": "crash report",

@@ -6,7 +6,8 @@
 
 Loại rule:
   forbidden-import {in, forbid[], allow[]?}    naming {in, class_regex}    max-lines {in, max}
-  location {pattern, must_be_under} — must_be_under là tiền tố ("lib/data/") hoặc glob ("lib/**/presentation/")
+  location {pattern, must_be_under} — must_be_under là tiền tố ("lib/data/") hoặc glob ("lib/**/presentation/"),
+                     hoặc list các thứ đó (nằm dưới một trong số đó là đạt)
   max-comment-ratio {in, max_ratio, min_lines=20}  — tỉ lệ dòng comment / dòng không trống
   forbidden-pattern {in, regex, allow[]?, message?, skip_strings?, allow_with_comment?} — regex từng dòng code
                      (luôn bỏ dòng comment; skip_strings=true thì bỏ cả nội dung chuỗi); allow = glob được miễn;
@@ -15,6 +16,9 @@ Loại rule:
                                      constructors=false bỏ qua constructor (data class nhiều field);
                                      allow_functions = tên hàm được tha, ghi lý do ở conventions.md
   no-sibling-import {base, allow[]?} — file dưới base/<a>/ không import base/<b>/ (allow = tên thư mục dùng chung)
+  comment-language {in, require_regex, min_words=3, allow[]?} — xét từng dòng comment; dòng có ≥ min_words
+                     từ Latin (bỏ `code`, "trích ≤ 10 từ", [ref], URL, định danh) mà không khớp
+                     require_regex → vi phạm. Chỉ thị máy (ignore:, coverage:, dart format, shebang…) được bỏ qua.
 Khoá 'exclude' (list glob) ở cấp cao nhất: file khớp bị bỏ qua mọi rule (code sinh: *.g.dart, *.freezed.dart).
 Glob dùng fnmatch trên đường dẫn tương đối root; '*' và '**' đều khớp qua '/'.
 """
@@ -33,7 +37,8 @@ CONVENTIONS_REL = Path(".claude/instructions/conventions.md")
 NO_IN = {"location": "pattern", "no-sibling-import": "base"}       # loại rule không dùng khoá 'in'
 REQUIRED = {"forbidden-import": ["forbid"], "naming": ["class_regex"], "location": ["must_be_under"],
             "max-lines": ["max"], "max-comment-ratio": ["max_ratio"], "forbidden-pattern": ["regex"],
-            "max-function-lines": ["max"], "max-params": ["max"], "no-sibling-import": []}
+            "max-function-lines": ["max"], "max-params": ["max"], "no-sibling-import": [],
+            "comment-language": ["require_regex"]}
 SKIP_DIRS = {".git", ".codegraph", "build", "node_modules", ".dart_tool", ".gradle", ".idea"}
 CLASS_RE = re.compile(r"^\s*(?:\w+\s+)*class\s+(\w+)", re.M)
 
@@ -113,6 +118,58 @@ def explained(lines, idx, mark):
     return k >= 0 and lines[k].strip().startswith(mark)
 
 
+COMMENT_MARK = re.compile(r"^\s*(?:/{2,}|/\*+|\*+/?|#+)\s?")
+# Trích nhãn UI/câu tài liệu trong "…" tối đa 10 từ; [ref] dartdoc không có khoảng trắng — span dài hơn là
+# câu thật, không được xoá trước khi đếm từ.
+COMMENT_NOISE = re.compile(r"`[^`]*`|\"[^\"\s]+(?:\s[^\"\s]+){0,9}\"|\[[^\]\s]*\]|https?://\S+|\b\w*[_.]\w+\b"
+                           r"|\b[a-z]+[A-Z]\w*\b|\b[A-Z][a-z]+[A-Z]\w*\b")
+# Chỉ thị chỉ miễn chính phần chỉ thị; lý do viết sau nó vẫn phải đúng ngôn ngữ.
+# Tên lint luôn snake_case có `_`, nên từ tiếng Anh đơn ("because") không bị nuốt như tên lint.
+LINT_NAME = r"[a-z0-9]+(?:_[a-z0-9]+)+"
+COMMENT_DIRECTIVE = re.compile(
+    rf"^(?:ignore(?:_for_file)?:\s*{LINT_NAME}(?:\s*,\s*{LINT_NAME})*|coverage:\S+|dart format \w+|!/\S+)")
+CODE_FENCE = re.compile(r"```\w*")
+DOC_LINE = re.compile(r"^\s*(?:///|/\*\*|\*)")
+LATIN_WORD = re.compile(r"(?<![^\W\d_])[A-Za-z]{2,}(?![^\W\d_])")
+
+
+def comment_lines(text, lang):
+    """[(dòng, nội dung)] từng dòng comment. Xét từng dòng: xét cả khối thì một chữ có dấu hay một dòng
+    chỉ thị ở đâu đó sẽ miễn luôn các dòng sai ngôn ngữ còn lại."""
+    spans = []
+    strip_code(text, lang, spans)
+    out = []
+    in_fence, last = False, -2
+    for a, b in spans:
+        first = text.count("\n", 0, a) + 1
+        for k, ln in enumerate(text[a:b].splitlines()):
+            if first + k != last + 1:
+                in_fence = False             # fence không vắt qua code: quên đóng chỉ ảnh hưởng một khối doc
+            last = first + k
+            body = COMMENT_MARK.sub("", ln).rstrip("*/ ").strip()
+            # Chỉ dòng doc đúng bằng ```lang mới mở/đóng code mẫu; `// ```` lẻ không tắt kiểm.
+            if DOC_LINE.match(ln) and CODE_FENCE.fullmatch(body):
+                in_fence = not in_fence
+                continue
+            if not in_fence:
+                out.append((first + k, body))
+    return out
+
+
+def check_comment_language(rel, text, lang, r, out):
+    need = re.compile(r["require_regex"])
+    for line, body in comment_lines(text, lang):
+        body = COMMENT_DIRECTIVE.sub("", body, count=1).strip()
+        if not body:
+            continue
+        # Dò sau khi bỏ cụm trích: một từ đúng ngôn ngữ trong "…" không được miễn cho câu sai bao quanh.
+        prose = COMMENT_NOISE.sub(" ", body)
+        if need.search(prose):
+            continue
+        if len(LATIN_WORD.findall(prose)) >= r.get("min_words", 3):
+            out.append((rel, line, r["id"], f"{r.get('message', 'comment sai ngôn ngữ')}: {body[:60]}"))
+
+
 def check_functions(rel, text, lang, rules, out):
     fn_rules = [r for r in rules if r["type"] in ("max-function-lines", "max-params") and match(rel, r["in"])]
     if not fn_rules:
@@ -135,11 +192,12 @@ def check_file(root, path, rules, pkg=None):
     for r in rules:
         kind = r["type"]
         if kind == "location":
-            under = r["must_be_under"].rstrip("/") + "/"
+            dirs = r["must_be_under"]
+            unders = [d.rstrip("/") + "/" for d in ([dirs] if isinstance(dirs, str) else dirs)]
             # có ký tự đại diện thì là glob ("lib/**/presentation/": đúng tầng ở mọi feature), không thì là tiền tố
-            inside = match(rel, under + "**") if re.search(r"[*?\[]", under) else rel.startswith(under)
+            inside = any(match(rel, u + "**") if re.search(r"[*?\[]", u) else rel.startswith(u) for u in unders)
             if match(rel, r["pattern"]) and not inside:
-                out.append((rel, 1, r["id"], f"phải nằm dưới {under}"))
+                out.append((rel, 1, r["id"], f"phải nằm dưới {' hoặc '.join(unders)}"))
             continue
         if kind == "no-sibling-import":
             base = r["base"].strip("/")
@@ -157,7 +215,10 @@ def check_file(root, path, rules, pkg=None):
             continue
         if text is None:
             text = path.read_text(encoding="utf-8", errors="replace")
-        if kind == "forbidden-pattern":
+        if kind == "comment-language":
+            if not any(match(rel, g) for g in r.get("allow", [])):
+                check_comment_language(rel, text, lang, r, out)
+        elif kind == "forbidden-pattern":
             if any(match(rel, g) for g in r.get("allow", [])):
                 continue
             rx = re.compile(r["regex"])
@@ -236,6 +297,12 @@ def load_rules(rules_path):
                 re.compile(r["regex"])
             if r["type"] == "naming":
                 re.compile(r["class_regex"])
+            if r["type"] == "comment-language":
+                re.compile(r["require_regex"])
+            if r["type"] == "location" and not (isinstance(r["must_be_under"], str) or (
+                    isinstance(r["must_be_under"], list) and r["must_be_under"]
+                    and all(isinstance(d, str) for d in r["must_be_under"]))):
+                raise TypeError(f"rule {r['id']}: must_be_under phải là chuỗi hoặc list chuỗi không rỗng")
     except (KeyError, TypeError, ValueError, re.error) as e:
         print(f"rules.json không hợp lệ ({e.__class__.__name__}: {e}); cần {{\"rules\": [{{id,type,in|pattern,...}}]}}", file=sys.stderr)
         sys.exit(2)

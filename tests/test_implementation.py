@@ -376,7 +376,18 @@ class ArchTest(Base):
     def test_manager_table_checks_class_and_test_file(self):
         s = self.gen().split("## Logic tái dùng")[1].split("\n## ")[0]
         self.assertIn("| `test/a_test.dart` | có · test có |", s)
-        self.assertIn("| `test/cart_test.dart` | có · thiếu test |", s)
+        self.assertIn("| `test/cart_test.dart` | có · thiếu test: test/cart_test.dart |", s)
+
+    def test_manager_test_cell_lists_several_files(self):
+        write(self.root, ".claude/instructions/architecture.md",
+              "## Logic tái dùng (manager)\n| Class | Việc | Nằm ở | Test |\n|---|---|---|---|\n"
+              "| `AuthManager` | x | `lib/` | `test/a_test.dart`, `test/b_test.dart` |\n"
+              "| `CartRuntime` | y | `lib/` | |\n")
+        s = self.gen()
+        self.assertIn("| có · thiếu test: test/b_test.dart |", s)
+        self.assertIn("| `CartRuntime` | y | `lib/` | — | có · thiếu test |", s)
+        write(self.root, "test/b_test.dart", "void main() {}\n")
+        self.assertIn("`test/a_test.dart`, `test/b_test.dart` | có · test có |", self.gen())
 
     def test_empty_owner_cell_is_not_found(self):
         write(self.root, ".claude/instructions/architecture.md",
@@ -416,7 +427,7 @@ class ArchTest(Base):
         write(self.root, ".claude/instructions/architecture.md",
               "## Logic tái dùng (manager)\n| Class | Việc | Nằm ở | Test |\n|---|---|---|---|\n"
               "| `AuthManager` | x | `lib/` | `test/` |\n")
-        self.assertIn("| `test/` | có · thiếu test |", self.gen())
+        self.assertIn("| `test/` | có · thiếu test: test/ |", self.gen())
 
     def test_no_decisions_no_followups(self):
         self.assertIn("không có", self.gen().split("## Quyết định và việc hẹn lại")[1])

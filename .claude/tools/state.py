@@ -16,7 +16,7 @@
   state.py [--root DIR] human <feature> list | tick <n> | tick-all
   state.py [--root DIR] followup add <feature> "<việc>" [--source ADR-012] [--severity vua|nhe] | list [--all] | done <id>
   state.py [--root DIR] session note <feature> "<ghi chú>"
-  state.py [--root DIR] sources mark | show        # mốc đồng bộ docs/sources/ (dùng bởi sources.py)
+  state.py [--root DIR] sources mark [--path F]... | show   # mốc đồng bộ docs/sources/ (dùng bởi sources.py)
 
 Cổng bằng code (không qua được bằng lời):
   feature step → chỉ tiến một bước mỗi lần; lùi thì được. Sang plan: spec.md có yêu cầu đánh số dưới "## Yêu cầu",
@@ -940,6 +940,25 @@ def cmd_sources(root, a):
         print(json.dumps(src, ensure_ascii=False, indent=2))
         return
     manifest = sources_manifest(root)
+    if a.path:
+        # Đánh mốc từng file mà không nuốt thay đổi của file khác chưa đồng bộ; commit/at của mốc chung giữ nguyên.
+        if not src.get("at"):
+            die("chưa có mốc chung: chạy `state.py sources mark` trước")
+        kept = dict(src.get("manifest") or {})
+        for p in a.path:
+            rel = Path(p).as_posix()
+            if not rel.startswith(SOURCES_REL.as_posix() + "/"):
+                die(f"{rel} không nằm trong {SOURCES_REL}")
+            if rel in manifest:
+                kept[rel] = manifest[rel]
+            else:
+                kept.pop(rel, None)
+        src["manifest"] = kept
+        src.setdefault("partial", []).extend({"path": Path(p).as_posix(), "at": now()} for p in a.path)
+        state["sources"] = src
+        save_state(root, state)
+        print(f"đã đánh mốc riêng {len(a.path)} file; mốc chung giữ {src['at']}")
+        return
     state["sources"] = {"commit": git_head(root), "manifest": manifest, "at": now()}
     save_state(root, state)
     print(f"đã đánh mốc {len(manifest)} file trong {SOURCES_REL}")
@@ -1003,7 +1022,10 @@ def main(argv=None):
     x = se.add_parser("note"); x.add_argument("feature"); x.add_argument("note")
 
     so = sub.add_parser("sources").add_subparsers(dest="action", required=True)
-    so.add_parser("mark"); so.add_parser("show")
+    x = so.add_parser("mark")
+    x.add_argument("--path", action="append", default=[],
+                   help="chỉ đánh mốc file này (lặp được); file khác giữ mốc cũ")
+    so.add_parser("show")
 
     a = p.parse_args(argv)
     if a.cmd == "human" and a.action == "tick" and a.n is None:

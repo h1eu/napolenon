@@ -3,7 +3,9 @@
 
 1. Ghi file nguồn bằng Bash (`cat > a.dart`, `sed -i`, `python3 - <<EOF ... open(...,'w')`).
    Phải dùng Write/Edit để hook format/analyze (check.sh) chạy được.
-2. Sửa tay docs/napoleon/state.json — trạng thái chỉ đi qua state.py.
+   Kể cả script ghi qua biến (`python3 - "$f" <<EOF ... open(p,'w')`) khi phần shell nhắc file nguồn.
+2. Sửa tay docs/napoleon/state.json — trạng thái chỉ đi qua state.py; `state.py task done` bị pipe
+   (pipe che mã thoát, lệnh sau `&&` vẫn chạy khi task trượt).
 3. grep/rg đệ quy (hoặc tool Grep) trong thư mục code tìm đúng một tên symbol đã có trong index codegraph.
    Lời chặn mang luôn đáp án (nơi định nghĩa, quan hệ trong graph, các dòng xuất hiện): bị chặn mà trắng tay
    thì lách rẻ hơn tuân thủ. Không có lối thoát cho việc này — mẫu regex hay grep một file vốn không bị chặn.
@@ -53,6 +55,13 @@ SCRIPT_WRITERS = [
     (re.compile(r"\bopen\(\s*['\"](" + PATH + r")['\"]\s*,\s*['\"][wa]"), "ghi bằng open(...,'w') trong python"),
     (re.compile(r"['\"](" + PATH + r")['\"]\s*\)?\s*\.write_text\("), "ghi bằng Path.write_text"),
 ]
+# Script ghi qua biến (`p = sys.argv[1]; open(p, 'w')`): đường dẫn nằm ở phần shell, không ở lời gọi open.
+VAR_WRITE = re.compile(r"\bopen\(\s*[A-Za-z_]\w*\s*,\s*['\"][wa]|\b[A-Za-z_]\w*\.write_text\(")
+SHELL_PATH = re.compile(r"(?<![\w./-])(" + PATH + r")")
+# Pipe che mã thoát của `state.py task done`: lệnh sau `&&` (commit) vẫn chạy khi task trượt.
+TASK_DONE_PIPE = re.compile(r"state\.py\s+task\s+done\b(?:(?!&&|;|\n).)*\|")
+DENY_TASK_PIPE = ("`state.py task done` không được pipe (| tail, | head…): pipe che mã thoát nên lệnh sau "
+                  "`&&` vẫn chạy khi task trượt conform/test. Chạy riêng, không pipe.")
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
 QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
 DENY_BASH = ("Ghi file nguồn bằng Bash thì hook format/analyze không chạy và diff khó đọc.\n"
@@ -182,6 +191,10 @@ def bash_target(command):
         return hit
     for body in bodies:
         hit = first_write(body, SCRIPT_WRITERS)
+        if hit:
+            return hit
+    if any(VAR_WRITE.search(body) for body in bodies):
+        hit = first_write(shell, [(SHELL_PATH, "ghi bằng python qua biến đường dẫn")])
         if hit:
             return hit
     return first_write(shell, SCRIPT_WRITERS)
@@ -437,6 +450,8 @@ def main():
             log("bash-write-allowed", hit[0], tool)
         elif hit:
             deny(DENY_BASH.format(path=hit[0], why=hit[1]), "bash-write", hit[0], tool)
+        if TASK_DONE_PIPE.search(inp.get("command", "")):
+            deny(DENY_TASK_PIPE, "task-done-pipe", tool=tool)
         if OLD_GREP_HATCH in inp.get("command", ""):
             log("grep-allow-prefix", tool=tool)
     if tool in ("Bash", "Grep"):

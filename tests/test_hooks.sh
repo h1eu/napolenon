@@ -93,6 +93,27 @@ echo "test_guard_blocks_python_write_in_heredoc"
 OUT=$(pre Bash "$(printf '{"command": "python3 - <<PY\\nopen(\\"lib/a.dart\\", \\"w\\").write(1)\\nPY"}')")
 [ "$(echo "$OUT" | decision)" = "deny" ] || fail "không chặn python ghi file nguồn: $OUT"
 
+echo "test_guard_blocks_python_write_through_variable"
+OUT=$(pre Bash "$(json_cmd "$(printf 'python3 - lib/a.dart <<PY\nimport sys\np = sys.argv[1]\nopen(p, \"w\").write(\"x\")\nPY')")")
+[ "$(echo "$OUT" | decision)" = "deny" ] || fail "không chặn python ghi qua biến: $OUT"
+OUT=$(pre Bash "$(json_cmd "$(printf 'python3 - /tmp/x.dart <<PY\nimport sys\np = sys.argv[1]\nopen(p, \"w\").write(\"x\")\nPY')")")
+[ "$(echo "$OUT" | decision)" = "allow" ] || fail "chặn nhầm ghi qua biến ra thư mục tạm: $OUT"
+OUT=$(pre Bash "$(json_cmd "$(printf 'python3 - lib/a.dart <<PY\nimport sys\nprint(open(sys.argv[1]).read())\nPY')")")
+[ "$(echo "$OUT" | decision)" = "allow" ] || fail "chặn nhầm python chỉ đọc file: $OUT"
+
+echo "test_guard_blocks_piped_task_done"
+for CMD in "python3 .claude/tools/state.py task done login 1 | tail -5 && git commit -am x" \
+           "python3 .claude/tools/state.py task done _quick 3 2>&1 | head"; do
+  OUT=$(pre Bash "$(json_cmd "$CMD")")
+  [ "$(echo "$OUT" | decision)" = "deny" ] || fail "không chặn pipe task done: $CMD → $OUT"
+done
+for CMD in "python3 .claude/tools/state.py task done login 1 && git commit -am x" \
+           "python3 .claude/tools/state.py task done login 1; git log | head -3" \
+           "python3 .claude/tools/state.py task list login | tail"; do
+  OUT=$(pre Bash "$(json_cmd "$CMD")")
+  [ "$(echo "$OUT" | decision)" = "allow" ] || fail "chặn nhầm: $CMD → $OUT"
+done
+
 echo "test_guard_allows_normal_commands"
 while IFS= read -r CMD; do
   [ -n "$CMD" ] || continue

@@ -19,8 +19,9 @@ OPEN, CLOSE = "([{", ")]}"
 HEAD_WINDOW = 400
 
 
-def strip_code(text, lang):
-    """Thay nội dung chuỗi và comment bằng khoảng trắng, giữ nguyên vị trí và xuống dòng."""
+def strip_code(text, lang, spans=None):
+    """Thay nội dung chuỗi và comment bằng khoảng trắng, giữ nguyên vị trí và xuống dòng.
+    spans là list thì nhận thêm (đầu, cuối) của từng comment — dùng chung bộ quét để `//` trong chuỗi không bị tính."""
     out = list(text)
     i, n = 0, len(text)
     line_c = "#" if lang == "py" else "//"
@@ -35,10 +36,14 @@ def strip_code(text, lang):
         if text.startswith(line_c, i):
             j = text.find("\n", i)
             j = n if j < 0 else j
+            if spans is not None:
+                spans.append((i, j))
             blank(i, j); i = j
         elif lang != "py" and text.startswith("/*", i):
             j = text.find("*/", i + 2)
             j = n if j < 0 else j + 2
+            if spans is not None:
+                spans.append((i, j))
             blank(i, j); i = j
         elif c in "'\"" or (c == "`" and lang == "ts"):
             q = text[i:i + 3] if text[i:i + 3] in ("'''", '"""') else c
