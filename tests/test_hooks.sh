@@ -229,6 +229,15 @@ OUT=$(printf '{"tool_name":"Bash","tool_input":%s}' "$(json_cmd 'grep -rn Compar
 [ "$(echo "$OUT" | decision)" = "deny" ] || fail "không ghi được log làm hỏng quyết định: $OUT"
 [ -n "$(python3 "$G" --stats --root "$(tmp)")" ] || fail "--stats không có log phải in một dòng báo trống"
 
+echo "test_guard_crash_lets_the_call_through_and_logs_it"
+CR=$(tmp)
+OUT=$(printf '{"tool_name":"Bash","tool_input":"x"}' | CLAUDE_PROJECT_DIR="$CR" python3 "$G" 2>"$CR/err"); RC=$?
+[ "$RC" = "0" ] || fail "guard lỗi phải thoát 0, được $RC"
+[ -z "$OUT" ] || fail "guard lỗi không được in quyết định: $OUT"
+grep -q '"kind": "crash"' "$CR/reports/guard.jsonl" 2>/dev/null || fail "guard lỗi mà không ghi log crash"
+grep -q "guard.py lỗi" "$CR/err" || fail "guard lỗi mà không báo ra stderr: $(cat "$CR/err")"
+python3 "$G" --stats --root "$CR" | grep -q "crash" || fail "--stats không đếm crash"
+
 echo "test_guard_symbol_grep_allowed_without_index"
 OUT=$(pre Bash "$(json_cmd 'grep -rn CompareTray lib')")
 [ "$(echo "$OUT" | decision)" = "allow" ] || fail "chặn khi dự án chưa có .codegraph: $OUT"

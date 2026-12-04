@@ -320,7 +320,7 @@ Trong `.claude/settings.json`. Chỉ `guard.py` chặn; các hook còn lại lu�
 
 | Event | Script | Làm gì |
 |---|---|---|
-| `PreToolUse` (Bash\|Grep\|Write\|Edit…) | `guard.py` | **chặn**: ghi file nguồn bằng Bash (`cat >`, `sed -i`, `tee`, python ghi file), Write/Edit thẳng vào `state.json`, và grep đệ quy đúng một tên symbol có trong index codegraph (lời chặn mang luôn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng xuất hiện; không có lối thoát). Mở lối cho ghi file: `NAPOLEON_ALLOW_BASH_WRITES=1`. Mỗi quyết định ghi một dòng vào `reports/guard.jsonl`; `guard.py --stats [--json]` đếm lại, `/report` có mục "Hook chặn" |
+| `PreToolUse` (Bash\|Grep\|Write\|Edit…) | `guard.py` | **chặn**: ghi file nguồn bằng Bash (`cat >`, `sed -i`, `tee`, python ghi file), Write/Edit thẳng vào `state.json`, và grep đệ quy đúng một tên symbol có trong index codegraph (lời chặn mang luôn đáp án: nơi định nghĩa, quan hệ trong graph, file và dòng xuất hiện; không có lối thoát). Mở lối cho ghi file: `NAPOLEON_ALLOW_BASH_WRITES=1`. Mỗi quyết định ghi một dòng vào `reports/guard.jsonl`; `guard.py --stats [--json]` đếm lại, `/report` có mục "Hook chặn". Chính hook lỗi → cho lệnh qua (không khoá phiên), báo ra stderr và ghi dòng `crash` vào log |
 | `PostToolUse` (Bash\|Grep) | `guard.py --post` | các lần grep tên symbol còn lọt cổng → nhắc dùng codegraph. Không chặn |
 | `PostToolUse` (Edit\|Write) | `check.sh` | format rồi analyze file vừa sửa theo `toolchain.json`; output trả về Claude qua `additionalContext`. Không có `toolchain.json` → im lặng |
 | `Stop` | `codegraph-sync.sh` | có file đổi và có codegraph → `codegraph sync` |
