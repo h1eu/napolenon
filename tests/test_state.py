@@ -625,9 +625,28 @@ class StepGateTest(unittest.TestCase):
     def to_build(self):
         self.to_plan()
         self.doc("plan.md", "# Plan\n\n### Task 1: a\n")
-        tid = run(self.root, "task", "add", "login", "a").stdout.strip()
+        tid = run(self.root, "task", "add", "login", "a", "--new", "lib/a.dart", "--reqs", "1").stdout.strip()
         self.assertEqual(self.step("build").returncode, 0)
         return tid
+
+    def test_build_needs_plan_that_matches_spec(self):
+        self.to_plan()
+        self.doc("plan.md", "# Plan\n\n### Task 1: a\n")
+        run(self.root, "task", "add", "login", "a", "--files", "lib/ghost.dart")
+        r = self.step("build")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("plan chưa khớp", r.stderr)
+        self.assertIn("file không tồn tại: lib/ghost.dart", r.stderr)
+        self.assertIn("yêu cầu #1 chưa có task nào nhận", r.stderr)
+        self.assertIn("task set login", r.stderr)
+        self.assertEqual(self.step(), "plan")
+        run(self.root, "task", "set", "login", "1", "--files", "", "--new", "lib/a.dart", "--reqs", "1")
+        self.assertEqual(self.step("build").returncode, 0)
+
+    def test_going_back_to_build_skips_plancheck(self):
+        self.to_verify()
+        write(self.root, "lib/a.dart", "x")            # --new giờ đã tồn tại: plancheck sẽ kêu nếu bị gọi
+        self.assertEqual(self.step("build").returncode, 0)
 
     def to_verify(self):
         tid = self.to_build()
@@ -662,7 +681,7 @@ class StepGateTest(unittest.TestCase):
         r = self.step("build")
         self.assertEqual(r.returncode, 1)                                       # chưa có task
         self.assertIn("task add", r.stderr)
-        run(self.root, "task", "add", "login", "a")
+        run(self.root, "task", "add", "login", "a", "--new", "lib/a.dart", "--reqs", "1")
         self.assertEqual(self.step("build").returncode, 0)
 
     def test_verify_needs_every_task_done(self):
@@ -769,7 +788,7 @@ class StepGateTest(unittest.TestCase):
         tid = run(self.root, "task", "add", "login", "a").stdout.strip()
         run(self.root, "task", "drop", "login", tid, "không cần")
         self.assertEqual(self.step("build").returncode, 1)
-        run(self.root, "task", "add", "login", "b")
+        run(self.root, "task", "add", "login", "b", "--new", "lib/b.dart", "--reqs", "1")
         self.assertEqual(self.step("build").returncode, 0)
         run(self.root, "task", "drop", "login", "2", "không cần")
         r = self.step("verify")

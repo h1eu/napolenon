@@ -18,7 +18,8 @@
 
 Cổng bằng code (không qua được bằng lời):
   feature step → chỉ tiến một bước mỗi lần; lùi thì được. Sang plan: spec.md có yêu cầu đánh số dưới "## Yêu cầu".
-                 Sang build: có plan.md và ít nhất một task. Sang verify: mọi task done (task đã drop không tính).
+                 Sang build: có plan.md, ít nhất một task, và plancheck.py đạt (file có thật, mọi yêu cầu có task nhận).
+                 Sang verify: mọi task done (task đã drop không tính).
                  Sang done: mọi task done, lần verify gần nhất (ghi từ lúc vào bước verify lần này) là pass, và cổng verify.md bên dưới.
   task add    → không thêm vào feature đã done.
   task start/done → chỉ ở bước build.   verify pass|fail → chỉ ở bước verify.
@@ -469,6 +470,11 @@ def gate_step(root, name, f, target):
     elif target == "build":
         if not (Path(root) / d / "plan.md").is_file():
             die(f"chưa sang build được: chưa có {d / 'plan.md'}")
+        # auto không có người đọc plan trước khi build; tool không chạy được cũng là trượt
+        rc, out = run_tool(root, "plancheck.py", name, timeout=60)
+        if rc != 0:
+            die(f"chưa sang build được: plan chưa khớp\n{out}\n"
+                f"→ state.py task set {name} <id> --files/--new/--reqs/--symbols, hoặc sửa spec.md")
     elif target in ("verify", "done") and undone:
         die(f"chưa sang {target} được: còn {len(undone)} task chưa done: "
             + ", ".join(f"#{t['id']} {t['status']}" for t in undone)
