@@ -77,6 +77,26 @@ ROLES = {
 }
 
 
+# Cặp đi cùng nhau theo thiết kế, không phải hai lựa chọn cho một việc.
+COMPANIONS = [{"com.squareup.retrofit2:retrofit", "com.squareup.okhttp3:okhttp"}, {"redux", "@reduxjs/toolkit"}]
+
+
+def family(name):
+    """flutter_bloc/bloc, hive/hive_flutter, riverpod/hooks_riverpod là một họ, không phải hai thư viện."""
+    n = re.split(r"[:/]", name)[-1]
+    return re.sub(r"^(flutter|hooks)_|_flutter$", "", n)
+
+
+def duplicate_roles(deps):
+    """[[vai trò, [gói…]]] — vai trò có từ hai họ thư viện trở lên trong thư viện chính (không tính dev/test)."""
+    by_role = {}
+    for name, _decl, _used, role in deps:
+        if role:
+            by_role.setdefault(role, []).append(name)
+    return [[role, sorted(names)] for role, names in sorted(by_role.items())
+            if len({family(n) for n in names}) > 1 and not any(set(names) <= c for c in COMPANIONS)]
+
+
 def read(root, rel):
     p = Path(root) / rel
     return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else None
@@ -401,6 +421,8 @@ def collect(root, probe=True):
     dart = dart_section(root, probe)
     sections = [s for s in (dart, android_section(root), ios_section(root, bool(dart and dart["kind"] == "Dart/Flutter")),
                             node_section(root), python_section(root)) if s]
+    for s in sections:
+        s["duplicates"] = duplicate_roles(s["deps"])
     tc = read(root, TOOLCHAIN_REL)
     try:
         toolchain = json.loads(tc) if tc else {}
@@ -435,6 +457,9 @@ def render(data):
         if s["deps"]:
             L += ["### Thư viện", ""] + table(["Gói", "Khai báo", "Đang dùng", "Vai trò"],
                                               [(f"`{n}`", d, f"`{u}`", r) for n, d, u, r in s["deps"]])
+        if s["duplicates"]:
+            L += ["### Trùng vai trò", "", "Hai thư viện cho cùng một việc: chọn một, hoặc ghi lý do giữ cả hai ở mục Ghi chú.", ""]
+            L += table(["Vai trò", "Gói"], [(r, ", ".join(f"`{n}`" for n in names)) for r, names in s["duplicates"]])
         if s["dev"]:
             L += ["### Thư viện cho dev/test", ""] + table(["Gói", "Khai báo", "Đang dùng", "Vai trò"],
                                                           [(f"`{n}`", d, f"`{u}`", r) for n, d, u, r in s["dev"]])
@@ -505,6 +530,9 @@ def main(argv=None):
     n = sum(len(s["deps"]) + len(s["dev"]) for s in data["sections"])
     print(f"đã ghi {out.relative_to(root) if out.is_relative_to(root) else out}: "
           f"{', '.join(s['kind'] for s in data['sections']) or 'không có manifest'}, {n} thư viện trực tiếp")
+    for s in data["sections"]:
+        for role, names in s["duplicates"]:
+            print(f"trùng vai trò: {role} ({', '.join(names)})")
 
 
 if __name__ == "__main__":
