@@ -5,8 +5,8 @@
   conform.py --coverage [--conventions PATH]     # quy ước nào chưa có rule, rule nào chết
 
 Loại rule:
-  forbidden-import {in, forbid[]}    naming {in, class_regex}
-  location {pattern, must_be_under}  max-lines {in, max}
+  forbidden-import {in, forbid[], allow[]?}    naming {in, class_regex}    max-lines {in, max}
+  location {pattern, must_be_under} — must_be_under là tiền tố ("lib/data/") hoặc glob ("lib/**/presentation/")
   max-comment-ratio {in, max_ratio, min_lines=20}  — tỉ lệ dòng comment / dòng không trống
   forbidden-pattern {in, regex, allow[]?, message?, skip_strings?, allow_with_comment?} — regex từng dòng code
                      (luôn bỏ dòng comment; skip_strings=true thì bỏ cả nội dung chuỗi); allow = glob được miễn;
@@ -136,7 +136,9 @@ def check_file(root, path, rules, pkg=None):
         kind = r["type"]
         if kind == "location":
             under = r["must_be_under"].rstrip("/") + "/"
-            if match(rel, r["pattern"]) and not rel.startswith(under):
+            # có ký tự đại diện thì là glob ("lib/**/presentation/": đúng tầng ở mọi feature), không thì là tiền tố
+            inside = match(rel, under + "**") if re.search(r"[*?\[]", under) else rel.startswith(under)
+            if match(rel, r["pattern"]) and not inside:
                 out.append((rel, 1, r["id"], f"phải nằm dưới {under}"))
             continue
         if kind == "no-sibling-import":
@@ -172,6 +174,8 @@ def check_file(root, path, rules, pkg=None):
                     continue
                 out.append((rel, i, r["id"], r.get("message") or f"khớp mẫu cấm: {r['regex']}"))
         elif kind == "forbidden-import":
+            if any(match(rel, g) for g in r.get("allow", [])):
+                continue
             for i, imp in find_imports(text, LANG_BY_EXT[path.suffix]):
                 if any(match(imp, f) for f in r["forbid"]):
                     out.append((rel, i, r["id"], f"import cấm: {imp}"))
@@ -273,10 +277,10 @@ def coverage(root, rules, exclude, conv_path):
     dirs = {seg for f in files for seg in f.split("/")[:-1]}
     for r in rules:
         if files and not any(match(f, rule_glob(r)) for f in files):
-            # thư mục chưa có: rule chờ code (hoặc gõ sai tên thư mục); thư mục có rồi: gần như chắc glob sai
+            # tool không phân biệt được glob sai với "chưa có file loại này"; chỉ nói được thư mục đã có hay chưa
             literal = [s for s in rule_glob(r).split("/")[:-1] if s and not re.search(r"[*?\[]", s)]
             absent = next((s for s in literal if s not in dirs), None)
-            why = f"{MISSING_DIR} '{absent}/'" if absent else "thư mục có mà không file nào khớp, xem lại glob"
+            why = f"{MISSING_DIR} '{absent}/'" if absent else "thư mục có, chưa file nào khớp (glob sai, hoặc chưa có file loại này)"
             warns.append(f"rule {r['id']}: glob '{rule_glob(r)}' không khớp file nào — {why}")
         if r["id"] not in cited:
             warns.append(f"rule {r['id']}: không quy ước nào trong {conv_path.name} nhắc tới")

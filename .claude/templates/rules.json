@@ -30,7 +30,7 @@
       "id": "repo-impl-in-data",
       "type": "location",
       "pattern": "*_repository_impl.dart",
-      "must_be_under": "<lib>/"
+      "must_be_under": "<lib>/**/data/"
     },
     {
       "id": "max-400-lines",

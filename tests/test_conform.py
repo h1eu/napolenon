@@ -199,6 +199,21 @@ class NewRuleTypesTest(unittest.TestCase):
         r = run("--root", str(self.root), "--rules", self.rules(*rules, exclude=exclude), "--json", *extra)
         return json.loads(r.stdout)
 
+    def test_location_accepts_a_glob_for_any_feature(self):
+        self.write("lib/features/login/presentation/bloc/login_bloc.dart", "class LoginBloc {}\n")
+        self.write("lib/features/login/data/stray_bloc.dart", "class StrayBloc {}\n")
+        rule = {"id": "bloc-in-presentation", "type": "location", "pattern": "*_bloc.dart",
+                "must_be_under": "lib/**/presentation/"}
+        v = self.violations(rule)
+        self.assertEqual([x["path"] for x in v], ["lib/features/login/data/stray_bloc.dart"])
+        self.assertIn("lib/**/presentation/", v[0]["message"])
+
+    def test_forbidden_import_honours_allow(self):
+        rule = {"id": "theme-only-in-core", "type": "forbidden-import", "in": "lib/**",
+                "forbid": ["package:app/core/theme/**"], "allow": ["lib/features/login/**"]}
+        self.write("lib/features/home/home_page.dart", "import 'package:app/core/theme/colors.dart';\n")
+        self.assertEqual([x["path"] for x in self.violations(rule)], ["lib/features/home/home_page.dart"])
+
     def test_forbidden_pattern_skips_comments_and_honours_allow(self):
         v = self.violations({"id": "color", "type": "forbidden-pattern", "in": "lib/**", "regex": r"Color\(0x",
                              "allow": ["lib/core/theme/**"], "message": "màu phải từ theme"})
@@ -315,7 +330,7 @@ class CoverageTest(unittest.TestCase):
                           {"id": "b", "type": "max-lines", "in": "lib/**/*.kt", "max": 400}], conv)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("rule a: glob '**/presentation/**' không khớp file nào — chưa có thư mục 'presentation/'", r.stdout)
-        self.assertIn("rule b: glob 'lib/**/*.kt' không khớp file nào — thư mục có mà không file nào khớp", r.stdout)
+        self.assertIn("rule b: glob 'lib/**/*.kt' không khớp file nào — thư mục có, chưa file nào khớp", r.stdout)
         self.assertIn("2 cảnh báo (1 vì thư mục chưa có)", r.stdout)
 
     def test_manual_section_needs_no_tag(self):
